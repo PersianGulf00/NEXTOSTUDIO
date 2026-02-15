@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نکستو استودیو | هوشمندسازی مدرن</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@100;400;700;900&display=swap');
+        
+        :root { --gold: #d4af37; --dark: #020202; }
+        body { font-family: 'Vazirmatn', sans-serif; background-color: var(--dark); color: white; overflow-x: hidden; cursor: crosshair; }
+
+        .space-bg {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: radial-gradient(circle at var(--x, 50%) var(--y, 50%), rgba(212, 175, 55, 0.15) 0%, transparent 60%);
+            z-index: -1;
+        }
+
+        .gold-text {
+            background: linear-gradient(90deg, #fff, var(--gold), #fff);
+            background-size: 200% auto;
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            animation: shine 4s linear infinite;
+        }
+
+        @keyframes shine { to { background-position: 200% center; } }
+
+        .alien-card {
+            background: rgba(255, 255, 255, 0.02);
+            backdrop-filter: blur(25px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 40px;
+            transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        .alien-card:hover {
+            border-color: var(--gold);
+            transform: translateY(-10px);
+            box-shadow: 0 0 50px rgba(212, 175, 55, 0.15);
+        }
+
+        .btn-laser {
+            background: transparent;
+            border: 1px solid var(--gold);
+            color: var(--gold);
+            font-weight: 900;
+            transition: 0.4s;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .btn-laser:hover { background: var(--gold); color: black; box-shadow: 0 0 30px var(--gold); }
+
+        .info-link {
+            color: #888;
+            font-size: 0.85rem;
+            border-bottom: 1px dashed #444;
+            transition: 0.3s;
+        }
+
+        .info-link:hover { color: var(--gold); border-color: var(--gold); }
+
+        .modal-blur { backdrop-filter: blur(40px); background: rgba(0,0,0,0.92); }
+
+        .sys-dot {
+            width: 8px; height: 8px; background: var(--gold);
+            border-radius: 50%; box-shadow: 0 0 15px var(--gold);
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse { 0% { transform: scale(1); opacity: 1; } 100% { transform: scale(3); opacity: 0; } }
+    </style>
+</head>
+<body>
+
+    <div class="space-bg"></div>
+
+    <main id="main-interface" class="min-h-screen flex flex-col justify-center items-center px-6 py-12">
+        <header class="text-center mb-20">
+            <div class="flex items-center justify-center gap-3 mb-6 animate__animated animate__fadeIn">
+                <div class="sys-dot"></div>
+                <span class="text-xs tracking-[3px] text-gray-500 uppercase">سیستم فعال: نسخه ۳.۰ استودیو</span>
+            </div>
+            <h1 class="text-7xl md:text-9xl font-black mb-4 gold-text animate__animated animate__zoomIn">NEXTO STUDIO</h1>
+            <p class="text-gray-400 tracking-[10px] text-sm md:text-base animate__animated animate__fadeInUp">راهکارهای هوشمند و مجلل</p>
+        </header>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-10 max-w-7xl w-full">
+            <div class="alien-card p-12 text-center animate__animated animate__fadeInUp">
+                <h3 class="text-gray-600 text-xs mb-6 uppercase">سطح پایه</h3>
+                <h2 class="text-3xl font-bold mb-4">پلن اِکونومی</h2>
+                <div class="text-4xl font-black mb-6">۹۸۰,۰۰۰ <span class="text-sm font-normal text-gray-500">تومان</span></div>
+                <button onclick="openDetails('economy')" class="info-link mb-10 inline-block">مشاهده جزئیات فنی</button>
+                <button onclick="initPayment('پلن اِکونومی', '۹۸۰,۰۰۰')" class="btn-laser w-full py-5 rounded-full">انتخاب و فعال‌سازی</button>
+            </div>
+
+            <div class="alien-card p-12 text-center border-gold/20 scale-105 z-10 animate__animated animate__fadeInUp animate__delay-1s">
+                <h3 class="text-gold text-xs mb-6 uppercase">سطح تجاری (پیشنهادی)</h3>
+                <h2 class="text-3xl font-bold mb-4">پلن بیزنس</h2>
+                <div class="text-4xl font-black mb-6">۱,۸۵۰,۰۰۰ <span class="text-sm font-normal text-gray-500">تومان</span></div>
+                <button onclick="openDetails('business')" class="info-link mb-10 inline-block text-gold/60">مشاهده جزئیات فنی</button>
+                <button onclick="initPayment('پلن بیزنس', '۱,۸۵۰,۰۰۰')" class="btn-laser w-full py-5 rounded-full bg-gold/5">انتخاب و فعال‌سازی</button>
+            </div>
+
+            <div class="alien-card p-12 text-center animate__animated animate__fadeInUp animate__delay-2s">
+                <h3 class="text-gray-600 text-xs mb-6 uppercase">سطح حرفه‌ای</h3>
+                <h2 class="text-3xl font-bold mb-4">پلن استودیویی</h2>
+                <div class="text-4xl font-black mb-6">۲,۹۰۰,۰۰۰ <span class="text-sm font-normal text-gray-500">تومان</span></div>
+                <button onclick="openDetails('studio')" class="info-link mb-10 inline-block">مشاهده جزئیات فنی</button>
+                <button onclick="initPayment('پلن استودیویی', '۲,۹۰۰,۰۰۰')" class="btn-laser w-full py-5 rounded-full">انتخاب و فعال‌سازی</button>
+            </div>
+        </div>
+    </main>
+
+    <div id="modal-details" class="fixed inset-0 z-[100] modal-blur hidden flex items-center justify-center p-6 text-right">
+        <div class="max-w-2xl w-full alien-card p-10 md:p-16 border-gold/30 animate__animated animate__zoomIn">
+            <div id="details-body"></div>
+            <button onclick="closeModal('modal-details')" class="mt-12 w-full text-gray-600 text-sm tracking-widest hover:text-white transition">بازگشت به صفحه اصلی</button>
+        </div>
+    </div>
+
+    <div id="modal-payment" class="fixed inset-0 z-[100] modal-blur hidden flex items-center justify-center p-6 text-center">
+        <div class="max-w-md w-full alien-card p-12 border-gold/40 animate__animated animate__zoomIn">
+            <h2 id="pay-title" class="text-3xl font-black gold-text mb-8"></h2>
+            <div class="bg-white/5 border border-white/10 p-8 rounded-[30px] mb-8">
+                <p class="text-xs text-gray-500 mb-6 uppercase tracking-widest">اطلاعات حساب جهت واریز وجه</p>
+                <p class="text-2xl font-mono text-gold mb-4 tracking-tighter">6219 8614 1704 8104</p>
+                <p class="text-white font-bold text-xl mb-4">به نام: لیلا موسوی</p>
+                <div class="text-gray-400 text-sm">مبلغ نهایی: <span id="pay-price" class="text-gold font-bold"></span> تومان</div>
+            </div>
+            <button onclick="openFinalForm()" class="btn-laser w-full py-5 rounded-full mb-4">پرداخت را انجام دادم</button>
+            <button onclick="closeModal('modal-payment')" class="w-full text-gray-600 text-xs uppercase">انصراف و بازگشت</button>
+        </div>
+    </div>
+
+    <section id="final-form" class="fixed inset-0 z-[110] bg-black hidden flex items-center justify-center p-6">
+        <div class="max-w-md w-full alien-card p-12 animate__animated animate__fadeInUp">
+            <h2 class="text-2xl font-black gold-text mb-8 text-center">ثبت مشخصات و ارسال رسید</h2>
+            <div class="space-y-6">
+                <input type="text" id="u-name" required class="w-full bg-transparent border-b border-white/10 p-4 outline-none focus:border-gold transition text-center" placeholder="نام و نام خانوادگی">
+                <input type="tel" id="u-phone" required class="w-full bg-transparent border-b border-white/10 p-4 outline-none focus:border-gold transition text-center" placeholder="شماره تماس">
+                <div class="pt-6 text-center">
+                    <p class="text-xs text-gray-600 mb-4 uppercase">تصویر رسید واریز را انتخاب کنید</p>
+                    <input type="file" id="u-receipt" class="text-xs text-gray-500 file:bg-gold file:text-black file:border-0 file:rounded-full file:px-6 file:py-2 cursor-pointer">
+                </div>
+                <button onclick="transmitData()" id="submit-btn" class="btn-laser w-full py-5 rounded-full mt-8 text-lg">ارسال نهایی اطلاعات</button>
+            </div>
+        </div>
+    </section>
+
+    <section id="success-screen" class="fixed inset-0 z-[120] bg-black hidden flex flex-col items-center justify-center">
+        <div class="text-8xl text-gold mb-10 animate__animated animate__pulse animate__infinite">✔</div>
+        <h2 class="text-4xl font-black gold-text mb-4 text-center">سفارش با موفقیت ثبت شد</h2>
+        <p class="text-gray-500 tracking-[3px] text-xs text-center">اطلاعات شما با موفقیت به مدیریت ارسال گردید</p>
+        <button onclick="location.reload()" class="mt-12 text-gray-700 text-xs border-b border-gray-800">بازگشت به خانه</button>
+    </section>
+
+    <script>
+        let currentPlan = "";
+        const botToken = "8446990817:AAHAFMAjQBobsuy6BCQwGBmMLfG7BqsOeVY";
+        const chatId = "7403377873";
+
+        const specs = {
+            economy: `
+                <h2 class="text-4xl font-black gold-text mb-8">پلن اِکونومی</h2>
+                <div class="space-y-6 text-gray-300">
+                    <p><i class="fas fa-microchip ml-3 text-gold"></i> طراحی رابط کاربری مدرن مطابق با استانداردهای ۲۰۲۴</p>
+                    <p><i class="fas fa-qrcode ml-3 text-gold"></i> ارائه کیو‌آرکد اختصاصی با بالاترین کیفیت جهت چاپ</p>
+                    <p><i class="fas fa-list ml-3 text-gold"></i> ظرفیت ثبت تا ۳۰ آیتم منو همراه با جزئیات کامل</p>
+                    <p><i class="fas fa-cloud ml-3 text-gold"></i> میزبانی دائمی و لینک همیشگی بدون نیاز به تمدید</p>
+                </div>`,
+            business: `
+                <h2 class="text-4xl font-black gold-text mb-8">پلن بیزنس</h2>
+                <div class="space-y-6 text-gray-300">
+                    <p><i class="fas fa-bolt ml-3 text-gold"></i> <b>پنل مدیریت هوشمند:</b> قابلیت تغییر آنی قیمت‌ها</p>
+                    <p><i class="fas fa-layer-group ml-3 text-gold"></i> دسته‌بندی پیشرفته محصولات برای انتخاب راحت مشتری</p>
+                    <p><i class="fas fa-location-arrow ml-3 text-gold"></i> ثبت لوکیشن مجموعه و اتصال مستقیم به اینستاگرام</p>
+                    <p><i class="fas fa-image ml-3 text-gold"></i> امکان افزودن عکس برای دسته‌بندی‌های اصلی منو</p>
+                </div>`,
+            studio: `
+                <h2 class="text-4xl font-black gold-text mb-8">پلن استودیویی</h2>
+                <div class="space-y-6 text-gray-300">
+                    <p><i class="fas fa-camera ml-3 text-gold"></i> <b>فول آلبوم:</b> عکس اختصاصی برای تمامی آیتم‌های منو</p>
+                    <p><i class="fas fa-star ml-3 text-gold"></i> سیستم "پیشنهاد سرآشپز" با جلوه‌های بصری ویژه</p>
+                    <p><i class="fas fa-palette ml-3 text-gold"></i> طراحی رایگان استیکرهای رومیزی اختصاصی</p>
+                    <p><i class="fas fa-shield-heart ml-3 text-gold"></i> پشتیبانی ویژه (VIP) و اولویت در تمامی به‌روزرسانی‌ها</p>
+                </div>`
+        };
+
+        document.addEventListener('mousemove', e => {
+            const x = (e.clientX / window.innerWidth) * 100;
+            const y = (e.clientY / window.innerHeight) * 100;
+            document.body.style.setProperty('--x', x + '%');
+            document.body.style.setProperty('--y', y + '%');
+        });
+
+        function openDetails(type) {
+            document.getElementById('details-body').innerHTML = specs[type];
+            document.getElementById('modal-details').classList.remove('hidden');
+        }
+
+        function initPayment(name, price) {
+            currentPlan = name;
+            document.getElementById('pay-title').innerText = name;
+            document.getElementById('pay-price').innerText = price;
+            document.getElementById('modal-payment').classList.remove('hidden');
+        }
+
+        function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+
+        function openFinalForm() {
+            closeModal('modal-payment');
+            document.getElementById('final-form').classList.remove('hidden');
+        }
+
+        async function transmitData() {
+            const name = document.getElementById('u-name').value;
+            const phone = document.getElementById('u-phone').value;
+            const file = document.getElementById('u-receipt').files[0];
+            const btn = document.getElementById('submit-btn');
+
+            if(!name || !phone || !file) return alert("لطفاً تمامی فیلدها را تکمیل کرده و رسید را آپلود کنید.");
+
+            btn.disabled = true;
+            btn.innerText = "در حال ارسال اطلاعات...";
+
+            const date = new Date().toLocaleDateString('fa-IR');
+            const time = new Date().getHours() + ":" + new Date().getMinutes().toString().padStart(2, '0');
+
+            const caption = `🛸 سفارش جدید ثبت شد!
+━━━━━━━━━━━━━━
+📦 نوع پلن: ${currentPlan}
+👤 نام مشتری: ${name}
+📞 شماره تماس: ${phone}
+📅 تاریخ: ${date}
+⏰ ساعت: ${time}
+━━━━━━━━━━━━━━
+NEXTO STUDIO`;
+
+            const fd = new FormData();
+            fd.append('chat_id', chatId);
+            fd.append('photo', file);
+            fd.append('caption', caption);
+
+            try {
+                const res = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, { method: 'POST', body: fd });
+                if(res.ok) {
+                    document.getElementById('final-form').classList.add('hidden');
+                    document.getElementById('success-screen').classList.remove('hidden');
+                }
+            } catch (err) {
+                alert("خطا در برقراری ارتباط با سرور تلگرام.");
+                btn.disabled = false;
+                btn.innerText = "تلاش مجدد";
+            }
+        }
+    </script>
+
+</body></html>
