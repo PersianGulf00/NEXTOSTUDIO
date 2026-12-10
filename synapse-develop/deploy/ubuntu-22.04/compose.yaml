@@ -1,0 +1,77 @@
+name: matrix-synapse
+
+services:
+  db:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: synapse
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      POSTGRES_DB: synapse
+      POSTGRES_INITDB_ARGS: --encoding=UTF-8 --lc-collate=C --lc-ctype=C
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  synapse:
+    image: local/matrix-synapse:${SYNAPSE_VERSION:?SYNAPSE_VERSION must be set in .env}
+    build:
+      context: ../..
+      dockerfile: docker/Dockerfile
+      args:
+        DEBIAN_VERSION: trixie
+        PYTHON_VERSION: "3.13"
+        SYNAPSE_VERSION_STRING: ${SYNAPSE_VERSION:?SYNAPSE_VERSION must be set in .env}
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 1m
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN must be set in .env}
+      SYNAPSE_SERVER_NAME: ${DOMAIN:?DOMAIN must be set in .env}
+      SYNAPSE_REPORT_STATS: "no"
+      SYNAPSE_NO_TLS: "yes"
+      SYNAPSE_CONFIG_PATH: /data/homeserver.yaml
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: synapse
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      POSTGRES_DB: synapse
+    volumes:
+      - synapse-data:/data
+      - ./configure.py:/docker-configure.py:ro
+    expose:
+      - "8008"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      synapse:
+        condition: service_healthy
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN must be set in .env}
+    ports:
+      - "80:80/tcp"
+      - "443:443/tcp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  postgres-data:
+    name: matrix-synapse-postgres
+  synapse-data:
+    name: matrix-synapse-data
+  caddy-data:
+    name: matrix-synapse-caddy-data
+  caddy-config:
+    name: matrix-synapse-caddy-config

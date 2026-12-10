@@ -1,0 +1,3 @@
+{$DOMAIN} {
+    reverse_proxy synapse:8008
+}
