@@ -1,0 +1,12 @@
+# Python env & analysis scratch files
+.venv-audio/
+__pycache__/
+google_drive/
+phrases.json
+line_times.json
+romantic_homicide_analysis.png
+
+# ⚠️ فایل صوتی آهنگ (دارای حق نشر) به‌صورت عمومی منتشر نمی‌شود.
+# فایل رو به‌صورت محلی نگه دار و در صورت نیاز خودت اضافه کن:
+romantic-homicide/audio/*.m4a
+romantic-homicide/audio/*.mp3

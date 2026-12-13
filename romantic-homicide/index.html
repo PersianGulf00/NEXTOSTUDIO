@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Romantic Homicide — d4vd | تجربه‌ی زیرنویس زنده</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- ======== صفحه‌ی شروع (برای قفل autoplay مرورگر) ======== -->
+  <div id="startOverlay" class="start-overlay">
+    <div class="start-inner">
+      <div class="start-disc"><div class="start-disc-hole"></div></div>
+      <h1 class="start-title">Romantic Homicide</h1>
+      <p class="start-artist">d4vd</p>
+      <button id="startBtn" class="start-btn">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>
+        پخش موزیک با زیرنویس زنده
+      </button>
+      <p class="start-hint">🎧 با هدفون گوش بده — فضا چیز دیگه‌ایه</p>
+    </div>
+  </div>
+
+  <!-- ======== پس‌زمینه‌ی متحرک ======== -->
+  <div class="aurora">
+    <div class="blob blob-1"></div>
+    <div class="blob blob-2"></div>
+    <div class="blob blob-3"></div>
+  </div>
+  <canvas id="starsCanvas" class="stars-canvas"></canvas>
+  <div class="vignette"></div>
+
+  <!-- ======== هدر ======== -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-orb"></div>
+      <div>
+        <div class="brand-name">NEXTOSTUDIO</div>
+        <div class="brand-sub">MUSIC EXPERIENCE</div>
+      </div>
+    </div>
+    <div class="top-meta">
+      <span class="chip">♩ 66 BPM</span>
+      <span class="chip">D minor</span>
+      <span class="chip">2:12</span>
+      <button id="editorToggle" class="chip chip-btn">✏️ ویرایشگر زیرنویس</button>
+    </div>
+  </header>
+
+  <!-- ======== استیج اصلی ======== -->
+  <main class="stage">
+
+    <!-- گوی / وینیل + ویژوالایزر دایره‌ای -->
+    <section class="disc-zone">
+      <canvas id="vizCanvas" class="viz-canvas"></canvas>
+      <div id="disc" class="disc">
+        <div class="disc-grooves"></div>
+        <div class="disc-label">
+          <div class="disc-title">Romantic<br>Homicide</div>
+          <div class="disc-artist">d4vd</div>
+        </div>
+        <div class="disc-hole"></div>
+      </div>
+      <div class="now-tag">
+        <span class="eq"><i></i><i></i><i></i><i></i></span>
+        <span id="nowState">آماده‌ی پخش</span>
+      </div>
+    </section>
+
+    <!-- زیرنویس زنده -->
+    <section class="lyrics-zone">
+      <div id="lyricsViewport" class="lyrics-viewport">
+        <div id="lyricsList" class="lyrics-list"></div>
+        <div class="lyrics-fade-top"></div>
+        <div class="lyrics-fade-bottom"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ======== نوار کنترل ======== -->
+  <footer class="player-bar">
+    <div class="controls">
+      <button id="prevBtn" class="ctrl-btn" title="خط قبلی">
+        <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+      </button>
+      <button id="playBtn" class="play-btn" title="پخش / توقف">
+        <svg id="iconPlay" viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>
+        <svg id="iconPause" viewBox="0 0 24 24" width="26" height="26" style="display:none"><path fill="currentColor" d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+      </button>
+      <button id="nextBtn" class="ctrl-btn" title="خط بعدی">
+        <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>
+      </button>
+    </div>
+
+    <div class="timeline">
+      <span id="curTime" class="time">0:00</span>
+      <div class="seek-wrap">
+        <div id="seekTicks" class="seek-ticks"></div>
+        <input id="seek" class="seek" type="range" min="0" max="1000" value="0">
+      </div>
+      <span id="totTime" class="time">2:12</span>
+    </div>
+
+    <div class="extra-controls">
+      <button id="rateBtn" class="chip chip-btn" title="سرعت پخش">1×</button>
+      <div class="vol-wrap">
+        <svg viewBox="0 0 24 24" width="18" height="18" class="vol-ico"><path fill="currentColor" d="M3 10v4h4l5 5V5L7 10H3zm13.5 2a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg>
+        <input id="volume" class="volume" type="range" min="0" max="100" value="85">
+      </div>
+    </div>
+  </footer>
+
+  <!-- ======== پنل ویرایشگر زیرنویس ======== -->
+  <aside id="editorPanel" class="editor-panel">
+    <div class="editor-head">
+      <h2>✏️ ویرایشگر زیرنویس</h2>
+      <button id="editorClose" class="chip chip-btn">✕</button>
+    </div>
+    <p class="editor-note">
+      متن‌های فعلی <b>نمونه</b> هستند. متن اصلی آهنگ حق نشر دارد؛
+      اگر متن رسمی را از منبع مجاز داری، اینجا جایگزین کن —
+      هر خط در یک سطر، به همان ترتیب. زمان‌بندی خط‌ها حفظ می‌شود.
+    </p>
+    <label>متن انگلیسی (هر خط در یک سطر)</label>
+    <textarea id="editEn" rows="10" dir="ltr" spellcheck="false"></textarea>
+    <label>متن فارسی (هر خط در یک سطر)</label>
+    <textarea id="editFa" rows="10" dir="rtl"></textarea>
+    <div class="editor-actions">
+      <button id="editApply" class="btn-primary">ذخیره و اعمال</button>
+      <button id="editReset" class="btn-ghost">بازگردانی متن نمونه</button>
+    </div>
+    <p class="editor-tip">💡 برای تنظیم دقیق زمان‌ها: حین پخش، روی خط موردنظر کلیک کن تا زمان شروعش به لحظه‌ی فعلی تنظیم شود.</p>
+  </aside>
+
+  <audio id="audio" src="audio/romantic-homicide.m4a" preload="auto"></audio>
+
+  <script src="lyrics.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

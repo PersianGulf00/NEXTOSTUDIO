@@ -1,0 +1,476 @@
+/* ============ Romantic Homicide — Lyric Experience ============ */
+
+@font-face {
+  font-family: 'Vazirmatn';
+  src: url('fonts/Vazirmatn-Regular.woff2') format('woff2');
+  font-weight: 400; font-display: swap;
+}
+@font-face {
+  font-family: 'Vazirmatn';
+  src: url('fonts/Vazirmatn-Medium.woff2') format('woff2');
+  font-weight: 500; font-display: swap;
+}
+@font-face {
+  font-family: 'Vazirmatn';
+  src: url('fonts/Vazirmatn-Bold.woff2') format('woff2');
+  font-weight: 700; font-display: swap;
+}
+@font-face {
+  font-family: 'Vazirmatn';
+  src: url('fonts/Vazirmatn-ExtraBold.woff2') format('woff2');
+  font-weight: 800; font-display: swap;
+}
+@font-face {
+  font-family: 'Vazirmatn';
+  src: url('fonts/Vazirmatn-Black.woff2') format('woff2');
+  font-weight: 900; font-display: swap;
+}
+
+:root {
+  --bg: #0c0a13;
+  --bg2: #14121f;
+  --violet: #7c4dff;
+  --lilac: #b78cff;
+  --pink: #ff8ac2;
+  --text: #f2eefc;
+  --muted: rgba(242, 238, 252, .42);
+  --glass: rgba(255, 255, 255, .055);
+  --glass-brd: rgba(255, 255, 255, .1);
+  --font: 'Vazirmatn', 'Segoe UI', Tahoma, sans-serif;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body { height: 100%; }
+
+body {
+  font-family: var(--font);
+  background: var(--bg);
+  color: var(--text);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---------- پس‌زمینه‌ی متحرک ---------- */
+.aurora { position: fixed; inset: 0; z-index: -3; overflow: hidden; }
+.blob {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(90px);
+  opacity: .55;
+  animation: drift 22s ease-in-out infinite alternate;
+}
+.blob-1 { width: 55vmax; height: 55vmax; background: #4a2b8c; top: -18vmax; right: -12vmax; }
+.blob-2 { width: 45vmax; height: 45vmax; background: #7c2b6c; bottom: -16vmax; left: -10vmax; animation-delay: -8s; }
+.blob-3 { width: 34vmax; height: 34vmax; background: #2b2b7c; top: 30%; left: 32%; opacity: .38; animation-delay: -15s; }
+
+@keyframes drift {
+  0%   { transform: translate(0, 0) scale(1); }
+  50%  { transform: translate(-6vmax, 4vmax) scale(1.12); }
+  100% { transform: translate(5vmax, -5vmax) scale(.95); }
+}
+
+.stars-canvas { position: fixed; inset: 0; z-index: -2; pointer-events: none; }
+
+.vignette {
+  position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(ellipse at 50% 35%, transparent 30%, rgba(8, 6, 14, .55) 100%),
+    linear-gradient(rgba(8, 6, 14, .25), rgba(8, 6, 14, 0) 18%);
+}
+
+/* ---------- صفحه‌ی شروع ---------- */
+.start-overlay {
+  position: fixed; inset: 0; z-index: 100;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(10, 8, 18, .82);
+  backdrop-filter: blur(22px);
+  transition: opacity .8s ease, visibility .8s;
+}
+.start-overlay.hidden { opacity: 0; visibility: hidden; }
+
+.start-inner { text-align: center; padding: 24px; animation: rise .9s ease both; }
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(26px); }
+  to   { opacity: 1; transform: none; }
+}
+
+.start-disc {
+  width: 130px; height: 130px; margin: 0 auto 26px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 50% 50%, #2a2140 0 18%, transparent 18.5%),
+    repeating-radial-gradient(circle at 50% 50%, #191428 0 3px, #221a36 3px 6px);
+  box-shadow: 0 0 70px rgba(124, 77, 255, .45), inset 0 0 30px rgba(0, 0, 0, .6);
+  position: relative;
+  animation: spin 9s linear infinite;
+}
+.start-disc-hole {
+  position: absolute; inset: 0; margin: auto;
+  width: 14px; height: 14px; border-radius: 50%;
+  background: var(--bg); border: 3px solid var(--lilac);
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.start-title {
+  font-size: clamp(30px, 6vw, 52px);
+  font-weight: 900; letter-spacing: 1px;
+  background: linear-gradient(120deg, #fff, var(--lilac) 45%, var(--pink));
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.start-artist { color: var(--muted); font-size: 20px; margin: 6px 0 30px; letter-spacing: 3px; }
+
+.start-btn {
+  display: inline-flex; align-items: center; gap: 10px;
+  padding: 15px 34px; border: 0; border-radius: 999px;
+  font-family: var(--font); font-size: 17px; font-weight: 800;
+  color: #fff; cursor: pointer;
+  background: linear-gradient(120deg, var(--violet), var(--pink));
+  box-shadow: 0 12px 40px rgba(124, 77, 255, .5);
+  transition: transform .25s ease, box-shadow .25s ease;
+}
+.start-btn:hover { transform: translateY(-3px) scale(1.03); box-shadow: 0 18px 55px rgba(255, 138, 194, .55); }
+
+.start-hint { margin-top: 20px; color: var(--muted); font-size: 13.5px; }
+
+/* ---------- هدر ---------- */
+.topbar {
+  position: fixed; top: 0; right: 0; left: 0; z-index: 20;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 18px 28px;
+}
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand-orb {
+  width: 34px; height: 34px; border-radius: 50%;
+  background: conic-gradient(from 210deg, var(--violet), var(--pink), var(--violet));
+  box-shadow: 0 0 22px rgba(124, 77, 255, .65);
+}
+.brand-name { font-weight: 900; letter-spacing: 2px; font-size: 14px; }
+.brand-sub { color: var(--muted); font-size: 10px; letter-spacing: 3.5px; }
+
+.top-meta { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.chip {
+  padding: 7px 13px; border-radius: 999px;
+  background: var(--glass); border: 1px solid var(--glass-brd);
+  color: var(--muted); font-size: 12px; font-weight: 500;
+  backdrop-filter: blur(12px);
+}
+.chip-btn {
+  cursor: pointer; color: var(--text); font-family: var(--font);
+  transition: border-color .25s, color .25s, background .25s;
+}
+.chip-btn:hover { border-color: var(--lilac); color: var(--lilac); background: rgba(124, 77, 255, .16); }
+
+/* ---------- استیج ---------- */
+.stage {
+  height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(320px, 460px) 1fr;
+  gap: clamp(16px, 4vw, 60px);
+  align-items: center;
+  padding: 90px clamp(20px, 5vw, 80px) 130px;
+}
+
+/* --- دیسک و ویژوالایزر --- */
+.disc-zone { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+
+.viz-canvas { position: absolute; width: min(430px, 82vw); height: min(430px, 82vw); pointer-events: none; }
+
+.disc {
+  position: relative;
+  width: min(250px, 50vw); height: min(250px, 50vw);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 32% 30%, rgba(255, 255, 255, .12), transparent 42%),
+    repeating-radial-gradient(circle at 50% 50%, #171226 0 3px, #1e1733 3px 6.5px);
+  box-shadow:
+    0 30px 90px rgba(124, 77, 255, .38),
+    0 0 120px rgba(255, 138, 194, .18),
+    inset 0 0 40px rgba(0, 0, 0, .55);
+  animation: spin 14s linear infinite;
+  animation-play-state: paused;
+}
+.disc.spinning { animation-play-state: running; }
+
+.disc-grooves {
+  position: absolute; inset: 7%; border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, .05);
+  box-shadow: inset 0 0 26px rgba(0, 0, 0, .5);
+}
+
+.disc-label {
+  position: absolute; inset: 0; margin: auto;
+  width: 46%; height: 46%; border-radius: 50%;
+  background: linear-gradient(150deg, var(--violet), #4a2b8c 55%, var(--pink));
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; gap: 4px;
+  box-shadow: 0 0 34px rgba(124, 77, 255, .55);
+}
+.disc-title { font-size: 12.5px; font-weight: 900; line-height: 1.35; direction: ltr; }
+.disc-artist { font-size: 9.5px; opacity: .85; letter-spacing: 1.5px; direction: ltr; }
+
+.disc-hole {
+  position: absolute; inset: 0; margin: auto;
+  width: 12px; height: 12px; border-radius: 50%;
+  background: var(--bg); border: 2.5px solid rgba(255, 255, 255, .75);
+}
+
+.now-tag {
+  margin-top: 34px;
+  display: flex; align-items: center; gap: 10px;
+  color: var(--muted); font-size: 13px;
+}
+
+.eq { display: inline-flex; align-items: flex-end; gap: 3px; height: 14px; }
+.eq i {
+  width: 3px; background: var(--pink); border-radius: 2px;
+  animation: eqbar 1s ease-in-out infinite; animation-play-state: paused;
+  height: 40%;
+}
+.eq.on i { animation-play-state: running; }
+.eq i:nth-child(2) { animation-delay: .18s; height: 90%; }
+.eq i:nth-child(3) { animation-delay: .36s; height: 60%; }
+.eq i:nth-child(4) { animation-delay: .52s; height: 100%; }
+
+@keyframes eqbar {
+  0%, 100% { transform: scaleY(.35); }
+  50%      { transform: scaleY(1); }
+}
+
+/* --- زیرنویس --- */
+.lyrics-zone { height: min(72vh, 640px); min-width: 0; position: relative; }
+
+.lyrics-viewport {
+  position: relative; height: 100%; overflow: hidden;
+  -webkit-mask-image: linear-gradient(transparent, #000 16%, #000 84%, transparent);
+  mask-image: linear-gradient(transparent, #000 16%, #000 84%, transparent);
+}
+
+.lyrics-list {
+  position: absolute; right: 0; left: 0; top: 50%;
+  transition: transform .55s cubic-bezier(.22, .9, .3, 1);
+  will-change: transform;
+}
+
+.lyric-line {
+  padding: 13px 10px;
+  cursor: pointer;
+  transition: opacity .45s ease, filter .45s ease;
+  opacity: .28; filter: blur(.6px);
+}
+.lyric-line:hover { opacity: .55; }
+
+.lyric-en {
+  direction: ltr; text-align: left;
+  font-size: clamp(19px, 2.5vw, 27px);
+  font-weight: 800; line-height: 1.5; letter-spacing: .2px;
+  color: rgba(255, 255, 255, .8);
+  transition: font-size .4s ease;
+}
+
+.lyric-fa {
+  margin-top: 5px;
+  font-size: clamp(13.5px, 1.7vw, 17px);
+  font-weight: 500; color: var(--muted);
+  transition: color .4s ease;
+}
+
+.lyric-line.active { opacity: 1; filter: none; }
+.lyric-line.active .lyric-en {
+  font-size: clamp(23px, 3.1vw, 34px);
+  background: linear-gradient(90deg,
+    var(--pink) 0%,
+    var(--lilac) calc(var(--p, 0%) * .8),
+    rgba(255, 255, 255, .92) var(--p, 0%),
+    rgba(255, 255, 255, .34) var(--p, 0%));
+  background-clip: text; -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-shadow: 0 0 42px rgba(183, 140, 255, .35);
+}
+.lyric-line.active .lyric-fa {
+  color: var(--lilac);
+  text-shadow: 0 0 24px rgba(124, 77, 255, .4);
+}
+
+.lyric-line.past { opacity: .16; }
+
+.lyrics-fade-top, .lyrics-fade-bottom {
+  position: absolute; right: 0; left: 0; height: 60px; pointer-events: none;
+}
+.lyrics-fade-top { top: 0; background: linear-gradient(var(--bg2), transparent); }
+.lyrics-fade-bottom { bottom: 0; background: linear-gradient(transparent, var(--bg2)); }
+
+/* ---------- نوار کنترل ---------- */
+.player-bar {
+  position: fixed; bottom: 18px; right: 50%; transform: translateX(50%);
+  width: min(1150px, calc(100% - 34px));
+  z-index: 20;
+  display: flex; align-items: center; gap: 20px;
+  padding: 13px 22px;
+  background: rgba(22, 18, 36, .72);
+  border: 1px solid var(--glass-brd);
+  border-radius: 22px;
+  backdrop-filter: blur(26px);
+  box-shadow: 0 22px 60px rgba(0, 0, 0, .5);
+}
+
+.controls { display: flex; align-items: center; gap: 8px; }
+
+.ctrl-btn {
+  width: 42px; height: 42px; border-radius: 50%;
+  border: 1px solid transparent; background: transparent;
+  color: var(--muted); cursor: pointer;
+  display: grid; place-items: center;
+  transition: color .2s, background .2s, transform .2s;
+}
+.ctrl-btn:hover { color: var(--text); background: rgba(255, 255, 255, .08); transform: scale(1.08); }
+
+.play-btn {
+  width: 56px; height: 56px; border-radius: 50%;
+  border: 0; cursor: pointer;
+  display: grid; place-items: center;
+  color: #fff;
+  background: linear-gradient(135deg, var(--violet), var(--pink));
+  box-shadow: 0 10px 32px rgba(124, 77, 255, .55);
+  transition: transform .2s, box-shadow .2s;
+}
+.play-btn:hover { transform: scale(1.09); box-shadow: 0 14px 44px rgba(255, 138, 194, .6); }
+.play-btn:active { transform: scale(.96); }
+
+.timeline { flex: 1; display: flex; align-items: center; gap: 12px; min-width: 0; }
+
+.time {
+  font-variant-numeric: tabular-nums;
+  font-size: 12.5px; color: var(--muted);
+  direction: ltr; min-width: 38px; text-align: center;
+}
+
+.seek-wrap { position: relative; flex: 1; height: 26px; display: flex; align-items: center; }
+
+.seek-ticks { position: absolute; right: 6px; left: 6px; top: 3px; height: 6px; pointer-events: none; }
+.seek-tick {
+  position: absolute; top: 0; width: 2px; height: 5px;
+  background: rgba(183, 140, 255, .55); border-radius: 2px;
+  transform: translateX(50%);
+}
+
+.seek {
+  -webkit-appearance: none; appearance: none;
+  width: 100%; height: 6px; border-radius: 999px;
+  background: linear-gradient(90deg, var(--lilac) var(--fill, 0%), rgba(255, 255, 255, .14) var(--fill, 0%));
+  outline: none; cursor: pointer;
+}
+.seek::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 15px; height: 15px; border-radius: 50%;
+  background: #fff; border: 3px solid var(--violet);
+  box-shadow: 0 0 14px rgba(124, 77, 255, .8);
+  cursor: grab;
+}
+.seek::-moz-range-thumb {
+  width: 15px; height: 15px; border-radius: 50%;
+  background: #fff; border: 3px solid var(--violet);
+  box-shadow: 0 0 14px rgba(124, 77, 255, .8); cursor: grab;
+}
+
+.extra-controls { display: flex; align-items: center; gap: 12px; }
+
+.vol-wrap { display: flex; align-items: center; gap: 8px; }
+.vol-ico { color: var(--muted); }
+
+.volume {
+  -webkit-appearance: none; appearance: none;
+  width: 82px; height: 5px; border-radius: 999px;
+  background: linear-gradient(90deg, var(--pink) var(--vfill, 85%), rgba(255, 255, 255, .14) var(--vfill, 85%));
+  outline: none; cursor: pointer;
+}
+.volume::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 12px; height: 12px; border-radius: 50%; background: #fff; cursor: grab;
+}
+.volume::-moz-range-thumb {
+  width: 12px; height: 12px; border-radius: 50%; background: #fff; cursor: grab; border: 0;
+}
+
+/* ---------- ویرایشگر ---------- */
+.editor-panel {
+  position: fixed; top: 0; bottom: 0; left: 0; z-index: 60;
+  width: min(430px, 92vw);
+  background: rgba(18, 15, 30, .96);
+  border-right: 1px solid var(--glass-brd);
+  backdrop-filter: blur(30px);
+  padding: 26px;
+  overflow-y: auto;
+  transform: translateX(-102%);
+  transition: transform .45s cubic-bezier(.22, .9, .3, 1);
+  box-shadow: 30px 0 80px rgba(0, 0, 0, .5);
+}
+.editor-panel.open { transform: none; }
+
+.editor-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.editor-head h2 { font-size: 18px; font-weight: 900; }
+
+.editor-note {
+  font-size: 12.5px; line-height: 2; color: var(--muted);
+  background: rgba(124, 77, 255, .12);
+  border: 1px solid rgba(124, 77, 255, .3);
+  border-radius: 14px; padding: 12px 14px; margin-bottom: 16px;
+}
+.editor-note b { color: var(--pink); }
+
+.editor-panel label {
+  display: block; font-size: 12.5px; font-weight: 700;
+  color: var(--lilac); margin: 14px 0 7px;
+}
+
+.editor-panel textarea {
+  width: 100%;
+  background: rgba(255, 255, 255, .05);
+  border: 1px solid var(--glass-brd);
+  border-radius: 12px;
+  color: var(--text); font-family: var(--font); font-size: 13.5px;
+  padding: 11px 13px; line-height: 2;
+  resize: vertical; outline: none;
+  transition: border-color .25s;
+}
+.editor-panel textarea:focus { border-color: var(--violet); }
+
+.editor-actions { display: flex; gap: 10px; margin-top: 16px; }
+
+.btn-primary {
+  flex: 1; padding: 12px; border: 0; border-radius: 12px;
+  background: linear-gradient(120deg, var(--violet), var(--pink));
+  color: #fff; font-family: var(--font); font-weight: 800; font-size: 14px;
+  cursor: pointer; transition: transform .2s, box-shadow .2s;
+}
+.btn-primary:hover { transform: translateY(-2px); box-shadow: 0 12px 30px rgba(124, 77, 255, .45); }
+
+.btn-ghost {
+  padding: 12px 16px; border-radius: 12px;
+  background: transparent; border: 1px solid var(--glass-brd);
+  color: var(--muted); font-family: var(--font); font-weight: 700; font-size: 13px;
+  cursor: pointer; transition: color .2s, border-color .2s;
+}
+.btn-ghost:hover { color: var(--text); border-color: var(--lilac); }
+
+.editor-tip { margin-top: 18px; font-size: 12px; line-height: 2; color: var(--muted); }
+
+/* ---------- ریسپانسیو ---------- */
+@media (max-width: 980px) {
+  body { overflow-y: auto; }
+  .stage {
+    grid-template-columns: 1fr;
+    height: auto; min-height: 100vh;
+    padding: 110px 18px 190px;
+    gap: 34px;
+  }
+  .lyrics-zone { height: 52vh; }
+  .top-meta .chip:nth-child(-n+2) { display: none; }
+  .player-bar { flex-wrap: wrap; gap: 10px; bottom: 10px; padding: 12px 14px; }
+  .extra-controls { display: none; }
+  .viz-canvas { width: min(340px, 88vw); height: min(340px, 88vw); }
+}
