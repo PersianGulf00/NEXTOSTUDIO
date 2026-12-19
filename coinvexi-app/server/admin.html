@@ -82,7 +82,7 @@
             <div class="product-grid">
               <div class="field"><label for="product-category">دسته</label><select id="product-category"><option value="telegram">خدمات تلگرام</option><option value="crypto">ارز دیجیتال</option></select></div>
               <div class="field"><label for="product-name">نام محصول</label><input id="product-name" maxlength="100" required /></div>
-              <div class="field"><label for="product-unit">واحد / نماد ارز</label><div class="asset-picker"><input id="product-unit" list="tabdeal-asset-options" maxlength="20" autocomplete="off" placeholder="مثلاً USDT یا سفارش" required /><button class="btn secondary" id="search-tabdeal-assets" type="button">جست‌وجوی بازارها</button></div><datalist id="tabdeal-asset-options"></datalist><small class="asset-status" id="tabdeal-asset-status">برای فهرست بازارها دکمه را بزن؛ سپس نماد را در کادر وارد کن.</small></div>
+              <div class="field"><label for="product-unit">واحد فروشگاه</label><input id="product-unit" maxlength="20" autocomplete="off" placeholder="TON" required /><button class="btn secondary" id="search-tabdeal-assets" type="button" style="width:100%;margin-top:7px">اتصال TON به Tabdeal</button><small class="asset-status" id="tabdeal-asset-status">برای بررسی بازار TON و تنظیم نرخ زنده، دکمه را بزن.</small></div>
               <div class="field"><label for="product-price-mode">مدل قیمت</label><select id="product-price-mode"><option value="quote">استعلامی</option><option value="fixed" disabled>قیمت فروش ثابت به تومان / واحد</option><option value="tabdeal" disabled>نرخ زنده Tabdeal</option><option value="telegram-ton" disabled>هزینه TON دستی + سود</option><option value="fragment-ton">قیمت زنده Stars / Premium از Fragment</option><option value="ton-sell" disabled>فروش TON بر اساس نرخ بازار</option></select></div>
             </div>
             <div class="field" id="fixed-price-wrap" hidden><label for="product-price">قیمت فروش هر واحد (تومان)</label><input id="product-price" type="number" min="1" step="1" /></div>
@@ -97,8 +97,9 @@
               <div class="warning">این محصول فروش TON بومی در شبکه TON است. نرخ بازار و درصد کسر پرداخت از بخش تنظیمات کنترل می‌شود؛ درخواست مشتری نرخ لحظه ثبت را بدون انقضا ذخیره می‌کند.</div>
             </div>
             <div id="tabdeal-price-wrap" class="tabdeal-config" hidden>
-              <div class="warning">اتصال فقط خواندنی است و API Key/Secret لازم ندارد؛ هیچ کلید خصوصی وارد نکن. پس از ذخیرهٔ محصول، برای نمایش نرخ در فروشگاه، «فعال‌سازی نمایش نرخ و پیش‌فاکتور زنده» را هم در تنظیمات روشن کن؛ نام شبکه و کارمزد برداشت باید دستی ثبت شوند.</div>
-              <div class="field"><label for="product-market">بازار فعال با مظنه IRT</label><div class="form-row"><select id="product-market" required><option value="">ابتدا نماد ارز را جست‌وجو کن</option></select><button class="btn secondary" id="refresh-tabdeal-markets" type="button">بارگذاری بازارها</button></div><small>بازارهای فعال فقط برای نماد انتخاب‌شده نشان داده می‌شوند.</small><div class="market-test-row"><button class="btn secondary" id="test-tabdeal-market" type="button">آزمون نرخ واقعی این بازار</button><span class="market-test-status" id="tabdeal-market-test-status" role="status"></span></div></div>
+              <div class="warning">اتصال فقط‌خواندنی است و API Key/Secret لازم ندارد؛ هیچ کلید خصوصی وارد نکن. اگر نماد پایهٔ TON در Tabdeal با نام دیگری ثبت شده، آن را در فیلد زیر جست‌وجو کن؛ فقط بازاری را انتخاب کن که واقعاً نمایندهٔ TON است. پس از ذخیره، نمایش نرخ زنده را در تنظیمات روشن کن؛ شبکه و کارمزد برداشت باید دستی ثبت شوند.</div>
+              <div class="field"><label for="product-market-base-asset">نماد پایهٔ بازار در Tabdeal</label><div class="asset-picker"><input id="product-market-base-asset" list="tabdeal-asset-options" maxlength="12" autocomplete="off" placeholder="مثلاً TON" /><button class="btn secondary" id="load-tabdeal-assets" type="button">بارگذاری نمادها</button></div><datalist id="tabdeal-asset-options"></datalist><small>این نماد فقط برای جست‌وجوی بازار است؛ واحدی که مشتری می‌خرد و می‌بیند همچنان TON می‌ماند. نماد را می‌توانی تایپ کنی یا از فهرست پیشنهادی انتخاب کنی.</small></div>
+              <div class="field"><label for="product-market">بازار فعال با مظنه IRT</label><div class="form-row"><select id="product-market" required><option value="">ابتدا نماد پایه را وارد کن</option></select><button class="btn secondary" id="refresh-tabdeal-markets" type="button">جست‌وجوی بازار این نماد</button></div><small>فقط بازارهای فعال IRT برای نماد پایهٔ واردشده نمایش داده می‌شوند.</small><div class="market-test-row"><button class="btn secondary" id="test-tabdeal-market" type="button">آزمون نرخ واقعی این بازار</button><span class="market-test-status" id="tabdeal-market-test-status" role="status"></span></div></div>
               <div class="field"><label for="product-markup">افزایش نرخ فروش (%)</label><input id="product-markup" type="number" min="0.01" max="500" step="0.01" placeholder="مثلاً ۲٫۵" required /><small>درصد روی نرخ لحظه‌ای مبنا اعمال می‌شود. مشتری فقط نرخ فروش نهایی را می‌بیند؛ نرخ مبنا در پاسخ عمومی ارسال نمی‌شود.</small></div>
               <div class="field"><label>شبکه‌ها و هزینه انتقال</label><div id="product-networks" class="network-editor"></div><button class="btn secondary" id="add-product-network" type="button">افزودن شبکه</button><small>فهرست بازار عمومی Tabdeal شبکه برداشت و کارمزد آن را ارائه نمی‌کند؛ فعلاً نام شبکه و هزینهٔ جاری را دستی ثبت کن. برای دریافت خودکار شبکه‌ها باید مستندات endpoint حساب/API مربوط را بررسی کنیم.</small></div>
             </div>
@@ -353,36 +354,36 @@
     const marketCache = new Map();
     let tabdealAssetList = [];
     async function loadTabdealAssets(force = false) {
-      const button = $('#search-tabdeal-assets');
+      const button = $('#load-tabdeal-assets');
       const status = $('#tabdeal-asset-status');
       if (!force && tabdealAssetList.length) {
-        status.textContent = `${faNum(tabdealAssetList.length)} نماد پایهٔ دارای بازار فعال IRT آمادهٔ جست‌وجو است.`;
+        status.textContent = `${faNum(tabdealAssetList.length)} نماد پایهٔ دارای بازار فعال IRT آمادهٔ جست‌وجو است؛ در فیلد نماد تایپ کن.`;
         return tabdealAssetList;
       }
       button.disabled = true;
-      status.textContent = 'در حال دریافت نمادهای ارز از فهرست رسمی بازارها…';
+      status.textContent = 'در حال دریافت نمادهای پایه از فهرست رسمی بازارهای Tabdeal…';
       status.style.color = 'var(--muted)';
       try {
         const data = await api(`/api/admin/tabdeal/markets${force ? '?refresh=1' : ''}`);
         tabdealAssetList = [...new Set((data.markets || []).map((market) => String(market.baseAsset || '').toUpperCase()).filter(Boolean))].sort();
         $('#tabdeal-asset-options').innerHTML = tabdealAssetList.map((asset) => `<option value="${esc(asset)}"></option>`).join('');
-        status.textContent = `${faNum(tabdealAssetList.length)} نماد دارای بازار فعال IRT بارگذاری شد؛ نماد را تایپ و انتخاب کن.`;
+        status.textContent = `${faNum(tabdealAssetList.length)} نماد پایه با بازار فعال IRT بارگذاری شد؛ نماد واقعی TON را تایپ یا انتخاب کن.`;
         status.style.color = 'var(--green)';
-        const base = $('#product-unit').value.trim().toUpperCase();
-        if ($('#product-price-mode').value === 'tabdeal' && base) await loadTabdealMarkets(base);
         return tabdealAssetList;
       } catch (error) {
         status.textContent = error.message;
         status.style.color = 'var(--red)';
-        return [];
+        return null;
       } finally { button.disabled = false; }
     }
     async function loadTabdealMarkets(baseAsset, selected = '', force = false) {
       const select = $('#product-market');
       const base = String(baseAsset || '').trim().toUpperCase();
+      message('#product-form-msg', '');
       if (!/^[A-Z0-9]{2,12}$/.test(base)) {
-        select.innerHTML = '<option value="">ابتدا نماد ارز را در فیلد واحد وارد کن</option>';
-        return;
+        select.innerHTML = '<option value="">نماد پایهٔ معتبر را وارد کن</option>';
+        message('#product-form-msg', 'نماد پایه باید ۲ تا ۱۲ حرف انگلیسی یا عدد باشد.');
+        return [];
       }
       try {
         let markets = force ? null : marketCache.get(base);
@@ -431,7 +432,7 @@
       button.textContent = isCatalogTon ? 'اتصال TON به Tabdeal' : 'جست‌وجوی بازارها';
       $('#tabdeal-asset-status').textContent = isCrypto
         ? isCatalogTon
-          ? ($('#product-price-mode').value === 'tabdeal' ? 'بازار TON/IRT را بررسی و نرخ زنده را آزمون کن.' : 'برای فعال‌کردن نرخ زنده و دریافت بازار TON/IRT دکمه را بزن.')
+          ? ($('#product-price-mode').value === 'tabdeal' ? 'اگر نماد TON در IRT پیدا نشد، نماد پایهٔ واقعی آن در Tabdeal را وارد کن.' : 'برای فعال‌کردن نرخ زنده و جست‌وجوی بازار TON دکمه را بزن.')
           : (tabdealAssetList.length ? `${faNum(tabdealAssetList.length)} نماد دارای بازار فعال IRT آمادهٔ جست‌وجو است.` : 'برای فهرست بازارهای رمزارز دکمه را بزن؛ نماد را در کادر وارد کن.')
         : 'برای خدمات تلگرام، واحد دلخواه را بنویس.';
       $('#tabdeal-asset-status').style.color = 'var(--muted)';
@@ -458,6 +459,8 @@
       $('#fragment-product-field').hidden = !isFragmentTon;
       $('#product-ton-cost-field').hidden = isFragmentTon;
       $('#product-market').required = isTabdeal;
+      $('#product-market-base-asset').required = isTabdeal;
+      $('#product-market-base-asset').disabled = Boolean($('#product-id').value) && $('#product-id').value !== 'crypto-ton';
       $('#product-markup').required = isTabdeal;
       $('#telegram-ton-market-wrap').hidden = !isTelegramTon;
       $('#product-ton-market').required = isTelegramTon;
@@ -490,7 +493,7 @@
       $('#product-form-title').textContent='ویرایش محصول'; $('#product-cancel').hidden=true; $('#product-price').value=''; $('#product-markup').value=''; $('#product-networks').innerHTML='';
       $('#product-category').disabled=false; $('#product-unit').disabled=false; $('#product-price-mode').disabled=false; $('#product-fragment-product').disabled=false;
       $('#product-ton-cost').value=''; $('#product-ton-profit').value=''; $('#ton-market-test-status').textContent='';
-      $('#product-price-mode').value='quote'; $('#product-category').value='telegram'; $('#product-market').innerHTML='<option value="">ابتدا نماد ارز را وارد کن</option>'; $('#product-ton-market').innerHTML='<option value="">بازارهای TON را بارگذاری کن</option>';
+      $('#product-price-mode').value='quote'; $('#product-category').value='telegram'; $('#product-market-base-asset').value=''; $('#product-market').innerHTML='<option value="">ابتدا نماد پایه را وارد کن</option>'; $('#product-ton-market').innerHTML='<option value="">بازارهای TON را بارگذاری کن</option>';
       $('#product-form').hidden=true; $('#product-form-placeholder').hidden=false;
       syncProductPriceFields(); syncAssetPicker(); message('#product-form-msg','');
     }
@@ -501,19 +504,22 @@
       button.disabled = true;
       $('#product-price-mode').value = 'tabdeal';
       syncProductPriceFields();
-      status.textContent = 'در حال بررسی بازار TON/IRT و نرخ زندهٔ Tabdeal…';
+      status.textContent = 'در حال دریافت فهرست نمادها و بررسی بازار TON در Tabdeal…';
       status.style.color = 'var(--muted)';
       message('#product-form-msg', '');
       try {
-        const markets = await loadTabdealMarkets('TON', $('#product-market').value, true);
+        const assets = await loadTabdealAssets(true);
+        if (!assets) return;
+        const baseAsset = ($('#product-market-base-asset').value || 'TON').trim().toUpperCase();
+        const markets = await loadTabdealMarkets(baseAsset, $('#product-market').value, true);
         if (!markets.length) {
-          status.textContent = $('#product-form-msg').textContent || 'بازار فعال TON/IRT پیدا نشد؛ فهرست رسمی Tabdeal را بررسی کن.';
+          status.textContent = `${faNum(assets.length)} نماد فعال IRT دریافت شد، اما ${baseAsset}/IRT پیدا نشد. نماد پایهٔ واقعی TON را در فیلد Tabdeal وارد و «جست‌وجوی بازار این نماد» را بزن.`;
           status.style.color = 'var(--red)';
           return;
         }
         const tested = await testTabdealMarketRate();
         if (tested) {
-          status.textContent = `اتصال برقرار شد · ${tested.marketSymbol} · ${faNum(tested.priceToman, 2)} تومان/TON؛ افزایش نرخ و شبکه/کارمزد را تعیین و ذخیره کن.`;
+          status.textContent = `اتصال نرخ برقرار شد · ${tested.marketSymbol} · ${faNum(tested.priceToman, 2)} تومان/TON؛ افزایش نرخ و شبکه/کارمزد را تعیین و ذخیره کن.`;
           status.style.color = 'var(--green)';
         } else {
           status.textContent = $('#tabdeal-market-test-status').textContent || 'بازار پیدا شد اما نرخ زنده دریافت نشد.';
@@ -521,23 +527,52 @@
         }
       } finally { button.disabled = false; }
     });
+    $('#load-tabdeal-assets').addEventListener('click', async () => {
+      const assets = await loadTabdealAssets(true);
+      if (!assets) return;
+      const baseAsset = $('#product-market-base-asset').value.trim().toUpperCase();
+      if ($('#product-price-mode').value !== 'tabdeal' || !baseAsset) return;
+      const markets = await loadTabdealMarkets(baseAsset, $('#product-market').value, true);
+      const status = $('#tabdeal-asset-status');
+      if (!markets.length) {
+        status.textContent = `${faNum(assets.length)} نماد پایه بارگذاری شد؛ بازار IRT برای «${baseAsset}» نیست. نماد واقعی TON را وارد و دوباره جست‌وجو کن.`;
+        status.style.color = 'var(--red)';
+      } else {
+        status.textContent = `${faNum(assets.length)} نماد پایه بارگذاری شد؛ ${faNum(markets.length)} بازار IRT برای ${baseAsset} پیدا شد.`;
+        status.style.color = 'var(--green)';
+      }
+    });
     $('#product-price-mode').addEventListener('change', () => {
       if ($('#product-price-mode').value === 'fragment-ton' && !$('#product-id').value) syncFragmentProductDefaults();
       syncProductPriceFields();
       if ($('#product-id').value === 'crypto-ton') syncAssetPicker();
-      if ($('#product-price-mode').value === 'tabdeal') loadTabdealMarkets($('#product-unit').value);
+      if ($('#product-price-mode').value === 'tabdeal') loadTabdealMarkets($('#product-market-base-asset').value || $('#product-unit').value);
       if ($('#product-price-mode').value === 'telegram-ton') loadTelegramTonMarkets();
     });
     $('#product-fragment-product').addEventListener('change', syncFragmentProductDefaults);
     $('#product-category').addEventListener('change', () => { syncProductPriceFields(); syncAssetPicker(); });
     $('#product-unit').addEventListener('change', () => {
       const unit = $('#product-unit').value.trim();
-      if ($('#product-category').value === 'crypto' && $('#product-price-mode').value === 'tabdeal') loadTabdealMarkets(unit);
+      if ($('#product-category').value === 'crypto' && $('#product-price-mode').value === 'tabdeal') loadTabdealMarkets($('#product-market-base-asset').value || unit);
     });
-    $('#refresh-tabdeal-markets').addEventListener('click', () => loadTabdealMarkets($('#product-unit').value, $('#product-market').value, true));
+    $('#product-market-base-asset').addEventListener('change', async () => {
+      const baseAsset = $('#product-market-base-asset').value.trim().toUpperCase();
+      const status = $('#tabdeal-asset-status');
+      $('#product-market-base-asset').value = baseAsset;
+      $('#tabdeal-market-test-status').textContent = '';
+      if ($('#product-price-mode').value !== 'tabdeal' || !baseAsset) return;
+      status.textContent = `در حال جست‌وجوی بازار فعال IRT برای ${baseAsset}…`;
+      status.style.color = 'var(--muted)';
+      const markets = await loadTabdealMarkets(baseAsset, '', true);
+      status.textContent = markets.length
+        ? `${faNum(markets.length)} بازار فعال IRT برای ${baseAsset} پیدا شد؛ نرخ را آزمایش کن.`
+        : `بازار فعال IRT برای ${baseAsset} پیدا نشد؛ نماد را بررسی کن.`;
+      status.style.color = markets.length ? 'var(--green)' : 'var(--red)';
+    });
+    $('#refresh-tabdeal-markets').addEventListener('click', () => loadTabdealMarkets($('#product-market-base-asset').value, $('#product-market').value, true));
     $('#product-market').addEventListener('change', () => { $('#tabdeal-market-test-status').textContent=''; });
     async function testTabdealMarketRate() {
-      const baseAsset = $('#product-unit').value.trim().toUpperCase();
+      const baseAsset = $('#product-market-base-asset').value.trim().toUpperCase();
       const symbol = $('#product-market').value;
       const status = $('#tabdeal-market-test-status');
       const button = $('#test-tabdeal-market');
@@ -615,7 +650,7 @@
       event.preventDefault(); const id=$('#product-id').value; const mode=$('#product-price-mode').value; const button=$('#product-save');
       if (!id) return message('#product-form-msg','کاتالوگ ثابت است؛ برای ویرایش، محصول را از فهرست انتخاب کن.');
       button.disabled=true; message('#product-form-msg','در حال ذخیره…',true);
-      const body={category:$('#product-category').value,name:$('#product-name').value.trim(),unit:$('#product-unit').value.trim(),description:$('#product-description').value.trim(),priceMode:mode,priceToman:mode==='fixed'?Number($('#product-price').value):0,marketSymbol:mode==='tabdeal'?$('#product-market').value:'',markupPercent:mode==='tabdeal'?Number($('#product-markup').value):0,tonMarketSymbol:mode==='telegram-ton'?$('#product-ton-market').value:'',tonCostPerUnit:mode==='telegram-ton'?Number($('#product-ton-cost').value):0,profitTomanPerUnit:['telegram-ton','fragment-ton'].includes(mode)?Number($('#product-ton-profit').value):0,fragmentProduct:mode==='fragment-ton'?$('#product-fragment-product').value:'',networks:collectNetworks(),minQuantity:Number($('#product-min').value),maxQuantity:Number($('#product-max').value),quantityStep:Number($('#product-step').value),enabled:$('#product-enabled').checked};
+      const body={category:$('#product-category').value,name:$('#product-name').value.trim(),unit:$('#product-unit').value.trim(),description:$('#product-description').value.trim(),priceMode:mode,priceToman:mode==='fixed'?Number($('#product-price').value):0,marketSymbol:mode==='tabdeal'?$('#product-market').value:'',marketBaseAsset:mode==='tabdeal'?$('#product-market-base-asset').value.trim().toUpperCase():'',markupPercent:mode==='tabdeal'?Number($('#product-markup').value):0,tonMarketSymbol:mode==='telegram-ton'?$('#product-ton-market').value:'',tonCostPerUnit:mode==='telegram-ton'?Number($('#product-ton-cost').value):0,profitTomanPerUnit:['telegram-ton','fragment-ton'].includes(mode)?Number($('#product-ton-profit').value):0,fragmentProduct:mode==='fragment-ton'?$('#product-fragment-product').value:'',networks:collectNetworks(),minQuantity:Number($('#product-min').value),maxQuantity:Number($('#product-max').value),quantityStep:Number($('#product-step').value),enabled:$('#product-enabled').checked};
       try { await api(id?`/api/admin/products/${encodeURIComponent(id)}/edit`:'/api/admin/products',{method:'POST',body}); resetProductForm(); await loadProducts(); message('#product-form-msg','محصول ذخیره شد.',true); }
       catch(error){message('#product-form-msg',error.message);}
       finally{button.disabled=false;}
@@ -634,6 +669,7 @@
         $('#product-price').value = product.priceToman || '';
         $('#product-markup').value = product.markupBps ? product.markupBps / 100 : '';
         $('#product-market').value = product.marketSymbol || '';
+        $('#product-market-base-asset').value = product.marketBaseAsset || product.unit || '';
         $('#product-ton-market').value = product.tonMarketSymbol || '';
         $('#product-ton-cost').value = product.tonCostPerUnit || '';
         $('#product-fragment-product').value = product.fragmentProduct || 'stars';
@@ -653,7 +689,7 @@
         $('#product-form').hidden = false;
         $('#product-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
         $('#product-form-title').focus({ preventScroll: true });
-        if (product.priceMode === 'tabdeal') loadTabdealMarkets(product.unit, product.marketSymbol || '');
+        if (product.priceMode === 'tabdeal') loadTabdealMarkets(product.marketBaseAsset || product.unit, product.marketSymbol || '');
         if (product.priceMode === 'telegram-ton') loadTelegramTonMarkets(product.tonMarketSymbol || '');
         return;
       }

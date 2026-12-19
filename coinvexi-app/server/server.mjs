@@ -711,6 +711,7 @@ function parseProduct(body, existing = null) {
   const networkResult = parseNetworks(body.networks);
   if (networkResult.error) return networkResult;
   let marketSymbol = '';
+  let marketBaseAsset = '';
   let markupBps = 0;
   let tonMarketSymbol = '';
   let tonCostPerUnit = 0;
@@ -718,7 +719,11 @@ function parseProduct(body, existing = null) {
   let fragmentProduct = '';
   if (priceMode === 'tabdeal') {
     marketSymbol = cleanText(body.marketSymbol, 30).toUpperCase();
+    marketBaseAsset = id === 'crypto-ton'
+      ? cleanText(body.marketBaseAsset || unit, 12).toUpperCase()
+      : unit.toUpperCase();
     if (!/^[A-Z0-9_]{3,30}$/.test(marketSymbol)) return { error: 'بازار Tabdeal را از فهرست بازارهای فعال انتخاب کن.' };
+    if (!/^[A-Z0-9]{2,12}$/.test(marketBaseAsset)) return { error: 'نماد پایهٔ معتبر بازار Tabdeal را وارد کن.' };
     const markupPercent = Number(body.markupPercent);
     if (!Number.isFinite(markupPercent) || markupPercent < 0.01 || markupPercent > 500 || Number(markupPercent.toFixed(2)) !== markupPercent)
       return { error: 'افزایش نرخ فروش باید بین ۰٫۰۱ تا ۵۰۰ درصد و با دقت حداکثر دو رقم اعشار باشد.' };
@@ -756,6 +761,7 @@ function parseProduct(body, existing = null) {
     id, category, name, description, unit, priceMode, priceToman, minQuantity, maxQuantity, quantityStep,
     enabled: body.enabled !== false,
     marketSymbol,
+    marketBaseAsset,
     markupBps,
     tonMarketSymbol,
     tonCostPerUnit,
@@ -908,7 +914,8 @@ function roundScaledToInteger(value) { return (value + DECIMAL_SCALE / 2n) / DEC
 function roundPercent(value, bps) { return (value * BigInt(10_000 + bps) + 5_000n) / 10_000n; }
 function validateTabdealMarket(market, product) {
   if (!market || String(market.status || '').toUpperCase() !== 'TRADING' || market.isSpotTradingAllowed === false) return false;
-  if (String(market.baseAsset || '').toUpperCase() !== String(product.unit || '').toUpperCase()) return false;
+  const expectedBaseAsset = product.marketBaseAsset || product.unit;
+  if (String(market.baseAsset || '').toUpperCase() !== String(expectedBaseAsset || '').toUpperCase()) return false;
   return String(market.quoteAsset || '').toUpperCase() === 'IRT';
 }
 async function requestTabdealJson(route) {
@@ -985,7 +992,7 @@ async function getTabdealTradePrice(product) {
 async function getProductTabdealTrade(product) {
   return product.priceMode === 'telegram-ton'
     ? getTabdealTradePrice({ unit: 'TON', marketSymbol: product.tonMarketSymbol })
-    : getTabdealTradePrice(product);
+    : getTabdealTradePrice({ ...product, unit: product.marketBaseAsset || product.unit });
 }
 function calculateTelegramTonUnitPrice(product, trade) {
   const tonCostScaled = parseScaledDecimal(product.tonCostPerUnit);
@@ -1159,6 +1166,7 @@ function issueCustomerQuote(product, quantity, network, trade) {
     productId: product.id,
     priceMode: product.priceMode,
     marketSymbol: product.marketSymbol,
+    marketBaseAsset: product.marketBaseAsset || product.unit,
     markupBps: product.markupBps,
     quantity,
     issuedAt,
@@ -1496,7 +1504,9 @@ const server = http.createServer(async (req, res) => {
           return sendJson(res, 409, { error: 'این پیش‌فاکتور قبلاً برای درخواست دیگری استفاده شده است؛ پیش‌فاکتور تازه بگیر.' });
         }
         const changedProductPrice = product.priceMode === 'tabdeal'
-          ? liveQuote?.marketSymbol !== product.marketSymbol || liveQuote?.markupBps !== product.markupBps
+          ? liveQuote?.marketSymbol !== product.marketSymbol
+            || liveQuote?.marketBaseAsset !== (product.marketBaseAsset || product.unit)
+            || liveQuote?.markupBps !== product.markupBps
           : product.priceMode === 'telegram-ton'
             ? liveQuote?.tonMarketSymbol !== product.tonMarketSymbol
               || liveQuote?.tonCostPerUnit !== product.tonCostPerUnit

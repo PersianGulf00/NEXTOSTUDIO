@@ -731,14 +731,14 @@ test('fixed TON catalog item can connect to live Tabdeal pricing without opening
   const tradeTime = Date.now() - 500;
   const upstreamCalls = [];
   const marketList = [
-    { symbol: 'TONIRT', tabdealSymbol: 'TON_IRT', status: 'TRADING', baseAsset: 'TON', quoteAsset: 'IRT', isSpotTradingAllowed: true },
+    { symbol: 'TONALTIRT', tabdealSymbol: 'TONALT_IRT', status: 'TRADING', baseAsset: 'TONALT', quoteAsset: 'IRT', isSpotTradingAllowed: true },
   ];
   const tabdealMock = createHttpServer((req, res) => {
     const url = new URL(req.url || '/', 'http://tabdeal.test');
     upstreamCalls.push(url.pathname);
     res.setHeader('content-type', 'application/json');
     if (req.method === 'GET' && url.pathname === '/r/api/v1/exchangeInfo') return res.end(JSON.stringify(marketList));
-    if (req.method === 'GET' && url.pathname === '/r/api/v1/trades' && url.searchParams.get('symbol') === 'TONIRT') {
+    if (req.method === 'GET' && url.pathname === '/r/api/v1/trades' && url.searchParams.get('symbol') === 'TONALTIRT') {
       return res.end(JSON.stringify([{ id: 1, price: '3500000', qty: '1', time: tradeTime, isBuyerMaker: false }]));
     }
     res.writeHead(404);
@@ -759,9 +759,12 @@ test('fixed TON catalog item can connect to live Tabdeal pricing without opening
     assert.equal(setup.status, 201, JSON.stringify(setup.data));
     const adminCookie = cookieFrom(setup);
 
-    const markets = await call(api.base, '/api/admin/tabdeal/markets?baseAsset=TON', { cookie: adminCookie });
+    const directTonMarkets = await call(api.base, '/api/admin/tabdeal/markets?baseAsset=TON', { cookie: adminCookie });
+    assert.equal(directTonMarkets.status, 200, JSON.stringify(directTonMarkets.data));
+    assert.deepEqual(directTonMarkets.data.markets, [], 'an exchange may use a different base ticker for TON');
+    const markets = await call(api.base, '/api/admin/tabdeal/markets?baseAsset=TONALT', { cookie: adminCookie });
     assert.equal(markets.status, 200, JSON.stringify(markets.data));
-    assert.deepEqual(markets.data.markets.map((market) => market.symbol), ['TONIRT']);
+    assert.deepEqual(markets.data.markets.map((market) => market.symbol), ['TONALTIRT']);
 
     const enabled = await call(api.base, '/api/admin/settings', {
       method: 'POST', cookie: adminCookie, body: { tabdealEnabled: true },
@@ -772,7 +775,7 @@ test('fixed TON catalog item can connect to live Tabdeal pricing without opening
       method: 'POST', cookie: adminCookie,
       body: {
         category: 'crypto', name: 'تون‌کوین (TON)', unit: 'TON', description: 'قیمت زندهٔ TON',
-        priceMode: 'tabdeal', marketSymbol: 'TONIRT', markupPercent: 2.5,
+        priceMode: 'tabdeal', marketBaseAsset: 'TONALT', marketSymbol: 'TONALTIRT', markupPercent: 2.5,
         networks: [{ id: 'ton-mainnet', name: 'TON Mainnet', feeToman: 25_000 }],
         minQuantity: 1, maxQuantity: 1_000_000, quantityStep: 1, enabled: true,
       },
@@ -784,10 +787,21 @@ test('fixed TON catalog item can connect to live Tabdeal pricing without opening
     assert.equal(publicTon.priceMode, 'tabdeal');
     assert.deepEqual(publicTon.networks.map((network) => network.name), ['TON Mainnet']);
     assert.equal('marketSymbol' in publicTon, false, 'private exchange configuration must not leak into the public catalog');
+    assert.equal('marketBaseAsset' in publicTon, false, 'the exchange alias must stay private');
 
-    const testedRate = await call(api.base, '/api/admin/tabdeal/test-rate?baseAsset=TON&symbol=TONIRT', { cookie: adminCookie });
+    const testedRate = await call(api.base, '/api/admin/tabdeal/test-rate?baseAsset=TONALT&symbol=TONALTIRT', { cookie: adminCookie });
     assert.equal(testedRate.status, 200, JSON.stringify(testedRate.data));
     assert.equal(testedRate.data.priceToman, '3500000');
+    const mismatchedTicker = await call(api.base, '/api/admin/products/crypto-ton/edit', {
+      method: 'POST', cookie: adminCookie,
+      body: {
+        category: 'crypto', name: 'تون‌کوین (TON)', unit: 'TON', description: 'قیمت زندهٔ TON',
+        priceMode: 'tabdeal', marketBaseAsset: 'TON', marketSymbol: 'TONALTIRT', markupPercent: 2.5,
+        networks: [{ id: 'ton-mainnet', name: 'TON Mainnet', feeToman: 25_000 }],
+        minQuantity: 1, maxQuantity: 1_000_000, quantityStep: 1, enabled: true,
+      },
+    });
+    assert.equal(mismatchedTicker.status, 400, 'the custom ticker must match a real active market on Tabdeal');
     const quote = await call(api.base, '/api/quotes?productId=crypto-ton&quantity=1&networkId=ton-mainnet');
     assert.equal(quote.status, 200, JSON.stringify(quote.data));
     assert.equal(quote.data.productId, 'crypto-ton');
