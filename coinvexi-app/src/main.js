@@ -139,12 +139,30 @@ let selectedProduct = null;
 const searchKey = (value) => String(value ?? '').normalize('NFKC').toLocaleLowerCase('fa').replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').trim();
 let lastOrderCredentials = null;
 const categoryLabel = (category) => category === 'crypto' ? 'ارز دیجیتال' : 'خدمات تلگرام';
+const productIconBrand = (product) => {
+  const identity = searchKey(`${product.id} ${product.name} ${product.unit}`);
+  const ticker = String(product.unit || '').trim().toUpperCase();
+  if (product.category === 'crypto') {
+    if (ticker === 'TON' || identity.includes('crypto-ton') || identity.includes('تون کوین')) return 'ton';
+    if (ticker === 'BTC' || identity.includes('bitcoin') || identity.includes('بیت کوین')) return 'bitcoin';
+    if (ticker === 'ETH' || identity.includes('ethereum') || identity.includes('اتریوم')) return 'ethereum';
+    if (ticker === 'USDT' || identity.includes('tether') || identity.includes('تتر')) return 'usdt';
+    return 'crypto';
+  }
+  if (identity.includes('stars') || identity.includes('استارز') || identity.includes('ستاره')) return 'telegram-stars';
+  if (identity.includes('premium') || identity.includes('پریمیوم')) return 'telegram-premium';
+  return 'telegram';
+};
 const productIcon = (product) => {
-  if (product.category !== 'crypto') return '✦';
-  const ticker = String(product.unit || product.name || '').toUpperCase();
-  if (ticker.includes('BTC') || ticker.includes('BITCOIN')) return '₿';
-  if (ticker.includes('TON')) return '◈';
-  return '◇';
+  const brand = productIconBrand(product);
+  if (brand === 'telegram-premium') return '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#141a35" stroke="#7c83ff" stroke-width="2"/><path d="m24 6 4.5 11.5L41 13l-7.8 9.5L46 26l-13 3.5 7.8 12.2-12.5-7.2L24 47l-4.3-12.5-12.5 7.2L15 29.5 2 26l12.8-3.5L7 13l12.5 4.5L24 6Z" fill="#a8b5ff"/><path d="m34 5 1.6 4.2 4.4 1.6-4.4 1.6L34 17l-1.6-4.6-4.4-1.6 4.4-1.6L34 5Z" fill="#f8d983"/></svg>';
+  if (brand === 'telegram-stars') return '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#241d11" stroke="#e6b74e" stroke-width="2"/><path d="m24 5 4.1 13 13.4-6.1-7.6 11.5L47 28l-13.3 3.2 6.4 12.7-12.2-7.7L24 47l-3.9-12.8-12.2 7.7 6.4-12.7L1 28l13.1-4.6-7.6-11.5L20 18l4-13Z" fill="#ffd76b" stroke="#fff0b4" stroke-width="1.3" stroke-linejoin="round"/><circle cx="36" cy="9" r="1.6" fill="#fff0b4"/><circle cx="10" cy="16" r="1.2" fill="#fff0b4"/></svg>';
+  if (brand === 'ton') return '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 3 43 13.8 38 34 24 45 10 34 5 13.8 24 3Z" fill="#159bd7" stroke="#88e0ff" stroke-width="1.8" stroke-linejoin="round"/><path d="M24 4.8 15.8 16h16.4L24 4.8Z" fill="#d9f7ff"/><path d="M15.8 16 24 43.3 32.2 16H15.8Z" fill="#66c8f0"/><path d="M5.9 14.5 15.8 16 24 43.2 10.9 33.4 5.9 14.5Z" fill="#0d75b7"/><path d="M42.1 14.5 32.2 16 24 43.2l13.1-9.8 5-18.9Z" fill="#2caee7"/></svg>';
+  if (brand === 'bitcoin') return '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#f7931a"/><text x="24" y="33" text-anchor="middle" font-size="28" font-weight="800" font-family="Arial,sans-serif" fill="#fff">₿</text></svg>';
+  if (brand === 'ethereum') return '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#20283b" stroke="#94a6d7" stroke-width="1.5"/><path d="m24 6-11 18 11 6 11-6L24 6Z" fill="#d7e2ff"/><path d="m13 26 11 16 11-16-11 6-11-6Z" fill="#8498cf"/></svg>';
+  if (brand === 'usdt') return '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#26a17b"/><path d="M12 11h24v5h-9v4.2c6.3.3 11 1.3 11 2.8s-4.7 2.5-11 2.8V38h-6V26.8c-6.3-.3-11-1.3-11-2.8s4.7-2.5 11-2.8V16h-9v-5Zm12 10.2c-6.9 0-12.5 1-12.5 2.1s5.6 2.1 12.5 2.1 12.5-1 12.5-2.1-5.6-2.1-12.5-2.1Z" fill="#fff"/></svg>';
+  if (brand === 'telegram') return '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#229ed9"/><path d="m9 22.8 28.2-11.1c1.3-.5 2.4.3 2 1.8l-6.8 23.8c-.4 1.4-1.5 1.8-2.7.9l-7.2-5.4-4 3.9c-.7.7-1.2.6-1.5-.4l-2.1-7.1-6.6-2.3c-1.4-.5-1.4-1.7.7-2.5Zm9.1 5.2 1.3 4.4 2.7-2.7 10.1-12.8-14.1 11.1Z" fill="#fff"/></svg>';
+  return '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 3 42 14v20L24 45 6 34V14L24 3Z" fill="#8bdcf3"/><path d="M24 3 42 14 24 24 6 14 24 3Z" fill="#d8f7ff"/><path d="M6 14 24 24v21L6 34V14Z" fill="#51b9dc"/><path d="m42 14-18 10v21l18-11V14Z" fill="#248db4"/></svg>';
 };
 const isLivePriceMode = (mode) => mode === 'tabdeal' || mode === 'telegram-ton';
 const priceLabel = (product) => {
@@ -175,7 +193,7 @@ function renderProducts() {
   }
   grid.innerHTML = visible.map((product) => `
     <article class="glass-card product-card" data-category="${esc(product.category)}">
-      <div class="product-top"><span class="product-icon" aria-hidden="true">${productIcon(product)}</span><span class="product-tag">${categoryLabel(product.category)}</span></div>
+      <div class="product-top"><span class="product-icon product-icon--${productIconBrand(product)}" aria-hidden="true">${productIcon(product)}</span><span class="product-tag">${categoryLabel(product.category)}</span></div>
       <h3>${esc(product.name)}</h3>
       <p class="product-description">${esc(product.description)}</p>
       <div class="product-foot"><div><span class="product-price-label">${product.priceMode === 'tabdeal' ? 'نرخ فروش لحظه‌ای' : product.priceMode === 'telegram-ton' ? 'قیمت نهایی' : product.priceMode === 'fixed' ? 'قیمت فروش' : 'نرخ نهایی'}</span><strong class="product-price">${priceLabel(product)}</strong></div><span class="product-unit">${product.priceMode === 'tabdeal' ? 'هزینه شبکه در پیش‌فاکتور جداگانه محاسبه می‌شود' : product.priceMode === 'telegram-ton' ? `مبلغ نهایی به‌ازای هر ${esc(product.unit || 'واحد')}` : product.priceMode === 'fixed' ? `به‌ازای هر ${esc(product.unit || 'واحد')}` : 'تأیید پیش از پرداخت'}</span></div>
@@ -305,6 +323,8 @@ function openOrder(productId) {
   statusText($('#order-status'), '');
   $('#order-product-id').value = selectedProduct.id;
   $('#order-product-label').textContent = `${selectedProduct.name} · ${categoryLabel(selectedProduct.category)}`;
+  $('#order-product-description').textContent = selectedProduct.description || '';
+  $('#order-product-description').hidden = !selectedProduct.description;
   const quantityInput = $('#order-quantity');
   const quantityField = $('#quantity-field');
   const min = Number(selectedProduct.minQuantity || 1);
