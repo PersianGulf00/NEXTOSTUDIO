@@ -22,6 +22,19 @@ if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
   die "برای نصب سرویس‌ها و پیکربندی Nginx، دستور را با sudo اجرا کن: sudo bash coinvexi-setup.sh"
 fi
 
+backup_product_catalog() {
+  local products_file="$SCRIPT_DIR/server/coinvexi-data/coinvexi-products.json" backup_file
+  [[ -f "$products_file" ]] || return 0
+  backup_file="${products_file}.pre-install-$(date +%Y%m%d-%H%M%S)-$$.bak"
+  if cp -p "$products_file" "$backup_file"; then
+    chmod 600 "$backup_file"
+    ok "پشتیبان امن فهرست محصولات: ${backup_file}"
+  else
+    warn "تهیهٔ نسخهٔ پشتیبان از فهرست محصولات ناموفق بود؛ فایل فعلی تغییر داده نمی‌شود."
+  fi
+}
+backup_product_catalog
+
 PKG=""
 if command -v apt-get >/dev/null 2>&1; then PKG="apt";
 elif command -v dnf >/dev/null 2>&1; then PKG="dnf";

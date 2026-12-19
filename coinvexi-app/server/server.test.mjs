@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
 import { createServer as createHttpServer } from 'node:http';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -747,6 +747,10 @@ test('fixed TON catalog item can connect to live Tabdeal pricing without opening
   tabdealMock.listen(0, '127.0.0.1');
   await once(tabdealMock, 'listening');
   const tabdealPort = tabdealMock.address().port;
+  await writeFile(path.join(dataDir, 'coinvexi-products.json'), JSON.stringify([
+    { id: 'crypto-ton', category: 'crypto', name: 'تون‌کوین (TON)', description: '', unit: 'TON', priceMode: 'quote', priceToman: 0, minQuantity: 1, maxQuantity: 1000000, quantityStep: 1, enabled: true, networks: [] },
+    { id: 'stale-ton', category: 'crypto', name: 'TON قبلی', description: 'بازار ذخیره‌شدهٔ قدیمی', unit: 'TON', priceMode: 'tabdeal', marketSymbol: 'OLDTONIRT', marketBaseAsset: 'TON', markupBps: 250, priceToman: 0, minQuantity: 1, maxQuantity: 100, quantityStep: 1, enabled: false, networks: [{ id: 'ton-old-net', name: 'TON Mainnet', feeToman: 0 }] },
+  ], null, 2));
   let api;
   try {
     api = await startIsolatedApi(dataDir, setupToken, {
@@ -821,7 +825,38 @@ test('fixed TON catalog item can connect to live Tabdeal pricing without opening
       method: 'POST', cookie: adminCookie,
       body: { id: 'extra-coin', category: 'crypto', name: 'Extra', unit: 'EXTRA', priceMode: 'quote', minQuantity: 1, maxQuantity: 10, quantityStep: 1, enabled: true },
     });
-    assert.equal(extraProduct.status, 400, 'live pricing must not allow adding another catalog item');
+    assert.equal(extraProduct.status, 201, JSON.stringify(extraProduct.data));
+    const extraTonProduct = await call(api.base, '/api/admin/products', {
+      method: 'POST', cookie: adminCookie,
+      body: {
+        id: 'ton-extra', category: 'crypto', name: 'TON قدیمی', unit: 'TON', description: 'محصول TON با نماد پایه قابل تنظیم',
+        priceMode: 'tabdeal', marketBaseAsset: 'TONALT', marketSymbol: 'TONALTIRT', markupPercent: 2.5,
+        networks: [{ id: 'ton-extra-mainnet', name: 'TON Mainnet', feeToman: 0 }],
+        minQuantity: 1, maxQuantity: 100, quantityStep: 1, enabled: true,
+      },
+    });
+    assert.equal(extraTonProduct.status, 201, JSON.stringify(extraTonProduct.data));
+    assert.equal(extraTonProduct.data.product.marketBaseAsset, 'TONALT');
+    const keepOldDisabledMarket = await call(api.base, '/api/admin/products/stale-ton/edit', {
+      method: 'POST', cookie: adminCookie,
+      body: {
+        category: 'crypto', name: 'TON قبلی', unit: 'TON', description: 'تنظیم قدیمی تا زمان پیدا شدن بازار واقعی',
+        priceMode: 'tabdeal', marketBaseAsset: 'TON', marketSymbol: 'OLDTONIRT', markupPercent: 2.5,
+        networks: [{ id: 'ton-old-net', name: 'TON Mainnet', feeToman: 0 }],
+        minQuantity: 1, maxQuantity: 100, quantityStep: 1, enabled: false,
+      },
+    });
+    assert.equal(keepOldDisabledMarket.status, 200, JSON.stringify(keepOldDisabledMarket.data));
+    const enableMissingMarket = await call(api.base, '/api/admin/products/stale-ton/edit', {
+      method: 'POST', cookie: adminCookie,
+      body: {
+        category: 'crypto', name: 'TON قبلی', unit: 'TON', description: 'تنظیم قدیمی',
+        priceMode: 'tabdeal', marketBaseAsset: 'TON', marketSymbol: 'OLDTONIRT', markupPercent: 2.5,
+        networks: [{ id: 'ton-old-net', name: 'TON Mainnet', feeToman: 0 }],
+        minQuantity: 1, maxQuantity: 100, quantityStep: 1, enabled: true,
+      },
+    });
+    assert.equal(enableMissingMarket.status, 400, 'a stale TON market must never be enabled as a live price');
   } finally {
     if (api) await stopApiProcess(api.child);
     await rm(dataDir, { recursive: true, force: true });
@@ -829,39 +864,47 @@ test('fixed TON catalog item can connect to live Tabdeal pricing without opening
   }
 });
 
-test('removes legacy products and clears obsolete Fragment TON markets at startup', { timeout: 10_000 }, async () => {
-  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'coinvexi-fragment-migration-'));
+test('preserves saved products and repairs only a missing TON price mode at startup', { timeout: 10_000 }, async () => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'coinvexi-preserve-products-'));
   const port = await freePort();
   const setupToken = randomBytes(32).toString('hex');
   const productsFile = path.join(dataDir, 'coinvexi-products.json');
-  await writeFile(productsFile, JSON.stringify([
+  const ordersFile = path.join(dataDir, 'coinvexi-orders.json');
+  const originalProducts = [
     {
-      id: 'tg-stars', category: 'telegram', name: 'Stars', description: '', unit: 'ستاره',
+      id: 'tg-stars', category: 'telegram', name: 'Stars قبلی', description: 'توضیح ذخیره‌شده', unit: 'ستاره',
       priceMode: 'fragment-ton', fragmentProduct: 'stars', tonMarketSymbol: 'TONIRT',
-      profitTomanPerUnit: 0, priceToman: 0, minQuantity: 50, maxQuantity: 100000,
+      profitTomanPerUnit: 120, priceToman: 0, minQuantity: 50, maxQuantity: 100000,
       quantityStep: 50, enabled: true, networks: [],
     },
     {
-      id: 'crypto-ton', category: 'crypto', name: 'تون‌کوین (TON)', description: 'تنها محصول TON',
-      unit: 'TON', priceMode: 'quote', priceToman: 0, minQuantity: 1, maxQuantity: 1000000,
-      quantityStep: 1, enabled: false,
+      id: 'crypto-ton', category: 'crypto', name: 'TON تنظیم‌شده', description: 'تنظیم قبلی بازار',
+      unit: 'TON', marketSymbol: 'TONALTIRT', marketBaseAsset: 'TONALT', markupBps: 250,
+      priceToman: 0, minQuantity: 0.1, maxQuantity: 500, quantityStep: 0.1,
+      enabled: false, networks: [{ id: 'ton-network', name: 'TON Mainnet', feeToman: 18000 }],
     },
     {
-      id: 'legacy-gram', category: 'crypto', name: 'گرام', description: 'محصول قدیمی GRAM',
+      id: 'legacy-gram', category: 'crypto', name: 'گرام قدیمی', description: 'نباید حذف شود',
       unit: 'GRAM', priceMode: 'quote', priceToman: 0, minQuantity: 1, maxQuantity: 100000,
       quantityStep: 1, enabled: true,
     },
     {
-      id: 'crypto-gram-sell', category: 'crypto', name: 'فروش گرام قدیمی', description: '',
+      id: 'crypto-gram-sell', category: 'crypto', name: 'فروش TON قدیمی', description: 'تنظیم فروش',
       unit: 'TON', priceMode: 'ton-sell', priceToman: 0, minQuantity: 0.01, maxQuantity: 100000,
       quantityStep: 0.01, enabled: true,
     },
     {
-      id: 'extra-ton', category: 'crypto', name: 'تون تکراری', description: '',
-      unit: 'TON', priceMode: 'quote', priceToman: 0, minQuantity: 1, maxQuantity: 100000,
-      quantityStep: 1, enabled: true,
+      id: 'extra-ton', category: 'crypto', name: 'TON دوم', description: 'محصول TON سفارشی',
+      unit: 'TON', priceMode: 'quote', priceToman: 0, minQuantity: 2, maxQuantity: 200,
+      quantityStep: 2, enabled: true,
     },
-  ]));
+  ];
+  await writeFile(productsFile, JSON.stringify(originalProducts, null, 2));
+  await writeFile(ordersFile, JSON.stringify([{
+    code: 'CX-ARCHIVED01', productId: 'archived-ton', productName: 'تون سفارشی بازیابی‌شده', category: 'crypto',
+    quantity: 0.5, unit: 'TON', priceMode: 'tabdeal', priceToman: null,
+    marketSymbol: 'TONALTIRT', markupBps: 250, networkId: 'ton-mainnet', networkName: 'TON Mainnet', networkFeeToman: 18000,
+  }], null, 2));
   const child = spawn(process.execPath, [SERVER_FILE], {
     env: {
       ...process.env,
@@ -869,6 +912,7 @@ test('removes legacy products and clears obsolete Fragment TON markets at startu
       API_HOST: '127.0.0.1',
       DATA_DIR: dataDir,
       ADMIN_SETUP_TOKEN: setupToken,
+      SITE_DOMAIN: 'vortexnett.shop',
       NODE_ENV: 'production',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -897,25 +941,45 @@ test('removes legacy products and clears obsolete Fragment TON markets at startu
     const adminCookie = cookieFrom(setup);
     const adminProducts = await call(base, '/api/admin/products', { cookie: adminCookie, headers: secureHeaders });
     assert.equal(adminProducts.status, 200);
-    assert.deepEqual(adminProducts.data.products.map((product) => product.id).sort(), ['crypto-ton', 'tg-premium', 'tg-stars']);
-    assert.equal(adminProducts.data.products.filter((product) => product.unit === 'TON').length, 1);
-    assert.equal(adminProducts.data.products.find((product) => product.id === 'crypto-ton').enabled, true, 'the single TON listing should be active after catalog cleanup');
-    assert.equal(adminProducts.data.products.find((product) => product.id === 'tg-stars').tonMarketSymbol, '');
+    const expectedProductIds = [...originalProducts.map((product) => product.id), 'archived-ton'].sort();
+    assert.deepEqual(adminProducts.data.products.map((product) => product.id).sort(), expectedProductIds);
+
+    const savedTon = adminProducts.data.products.find((product) => product.id === 'crypto-ton');
+    assert.equal(savedTon.priceMode, 'tabdeal', 'the previous broken build omitted this field; infer it from the saved market config');
+    assert.equal(savedTon.marketBaseAsset, 'TONALT');
+    assert.equal(savedTon.marketSymbol, 'TONALTIRT');
+    assert.equal(savedTon.markupBps, 250);
+    assert.equal(savedTon.minQuantity, 0.1);
+    assert.equal(savedTon.enabled, false, 'startup must not re-enable a product the owner disabled');
+    assert.equal(adminProducts.data.products.find((product) => product.id === 'extra-ton').name, 'TON دوم');
+    assert.equal(adminProducts.data.products.find((product) => product.id === 'crypto-gram-sell').priceMode, 'ton-sell');
+    assert.equal(adminProducts.data.products.find((product) => product.id === 'tg-stars').tonMarketSymbol, 'TONIRT');
+    const recoveredTon = adminProducts.data.products.find((product) => product.id === 'archived-ton');
+    assert.equal(recoveredTon.name, 'تون سفارشی بازیابی‌شده');
+    assert.equal(recoveredTon.enabled, false, 'products reconstructed from order history must not go live before review');
+    assert.equal(recoveredTon.marketSymbol, 'TONALTIRT');
+    assert.deepEqual(recoveredTon.networks.map((network) => network.name), ['TON Mainnet']);
+
     const persistedProducts = JSON.parse(await readFile(productsFile, 'utf8'));
-    assert.deepEqual(persistedProducts.map((product) => product.id).sort(), ['crypto-ton', 'tg-premium', 'tg-stars'], 'legacy products must be removed from persisted catalog data');
-    assert.equal(persistedProducts.find((product) => product.id === 'tg-stars').tonMarketSymbol, '', 'the obsolete market choice should be removed from disk');
-    const addUnsupported = await call(base, '/api/admin/products', {
+    assert.deepEqual(persistedProducts.map((product) => product.id).sort(), expectedProductIds);
+    assert.equal(persistedProducts.find((product) => product.id === 'crypto-ton').priceMode, 'tabdeal');
+    const backupName = (await readdir(dataDir)).find((name) => name.startsWith('coinvexi-products.json.pre-repair-'));
+    assert.ok(backupName, 'the original product JSON should be backed up before repairing a missing price mode');
+    const backupProducts = JSON.parse(await readFile(path.join(dataDir, backupName), 'utf8'));
+    assert.equal(backupProducts.find((product) => product.id === 'crypto-ton').priceMode, undefined);
+
+    const addProduct = await call(base, '/api/admin/products', {
       method: 'POST', cookie: adminCookie, headers: secureHeaders,
       body: { id: 'extra-usdt', category: 'crypto', name: 'USDT', unit: 'USDT', priceMode: 'quote', minQuantity: 1, maxQuantity: 100, quantityStep: 1, enabled: true },
     });
-    assert.equal(addUnsupported.status, 400, 'production keeps the catalog restricted to the three requested items');
+    assert.equal(addProduct.status, 201, JSON.stringify(addProduct.data));
     const editTonAsGram = await call(base, '/api/admin/products/crypto-ton/edit', {
       method: 'POST', cookie: adminCookie, headers: secureHeaders,
       body: { category: 'crypto', name: 'GRAM', unit: 'GRAM', description: 'legacy', priceMode: 'quote', minQuantity: 1, maxQuantity: 100, quantityStep: 1, enabled: true },
     });
-    assert.equal(editTonAsGram.status, 400, 'the single TON listing cannot be renamed into another asset');
+    assert.equal(editTonAsGram.status, 400, 'the core TON product must not be silently relabeled as another asset');
     const deleteTon = await call(base, '/api/admin/products/crypto-ton/delete', { method: 'POST', cookie: adminCookie, headers: secureHeaders });
-    assert.equal(deleteTon.status, 409, 'fixed catalog products can only be temporarily disabled');
+    assert.equal(deleteTon.status, 409, 'the core product is retained when it has stable storefront identity');
   } finally {
     if (child.exitCode === null && child.signalCode === null) {
       const stopped = await new Promise((resolve) => {

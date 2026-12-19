@@ -154,90 +154,95 @@ if (!Array.isArray(products)) products = structuredClone(DEFAULT_PRODUCTS);
 if (!Array.isArray(orders)) orders = [];
 if (!walletStore || typeof walletStore !== 'object' || Array.isArray(walletStore)) walletStore = { customers: [], ledger: [], topups: [], withdrawals: [], tonSales: [] };
 for (const key of ['customers', 'ledger', 'topups', 'withdrawals', 'tonSales']) if (!Array.isArray(walletStore[key])) walletStore[key] = [];
-let migratedProducts = false;
-const retainedProductIds = new Set();
-products = products.filter((product) => {
-  if (!product || typeof product !== 'object' || Array.isArray(product)
-    || !CATALOG_PRODUCT_IDS.has(product.id) || retainedProductIds.has(product.id)) {
-    migratedProducts = true;
-    return false;
-  }
-  retainedProductIds.add(product.id);
-  return true;
-});
-for (const product of DEFAULT_PRODUCTS) {
-  if (retainedProductIds.has(product.id)) continue;
-  products.push(structuredClone(product));
-  retainedProductIds.add(product.id);
-  migratedProducts = true;
+const productsFileExists = fs.existsSync(PRODUCTS_FILE);
+const PRODUCT_PRICE_MODES = new Set(['quote', 'fixed', 'tabdeal', 'telegram-ton', 'fragment-ton', 'ton-sell']);
+const existingProductIds = new Set(products.filter((product) => product && typeof product === 'object' && !Array.isArray(product)).map((product) => product.id));
+const missingProductOrders = new Map();
+for (const order of orders) {
+  const id = String(order?.productId || '');
+  if (!/^[A-Za-z0-9_-]{3,50}$/.test(id) || existingProductIds.has(id)) continue;
+  if (!missingProductOrders.has(id)) missingProductOrders.set(id, []);
+  missingProductOrders.get(id).push(order);
 }
-if (migratedProducts) {
-  const tonProduct = products.find((product) => product.id === 'crypto-ton');
-  if (tonProduct && tonProduct.enabled !== true) tonProduct.enabled = true;
-}
-products = products.map((product) => {
-  if (product?.priceMode === 'fragment-ton' && product.tonMarketSymbol) {
-    product = { ...product, tonMarketSymbol: '' };
-    migratedProducts = true;
+const restoredProductIds = [];
+for (const [id, history] of missingProductOrders) {
+  const source = history.find((order) => order && typeof order === 'object') || {};
+  const category = source.category === 'telegram' ? 'telegram' : 'crypto';
+  const unit = typeof source.unit === 'string' && source.unit.trim() ? source.unit.trim().slice(0, 20) : (category === 'crypto' ? 'واحد' : 'سفارش');
+  const priceMode = PRODUCT_PRICE_MODES.has(source.priceMode) ? source.priceMode
+    : id === 'crypto-gram-sell' ? 'ton-sell'
+      : source.marketSymbol ? 'tabdeal'
+        : source.tonMarketSymbol ? 'telegram-ton'
+          : source.fragmentProduct ? 'fragment-ton'
+            : Number(source.priceToman) > 0 ? 'fixed' : 'quote';
+  const quantities = history.map((order) => Number(order?.quantity)).filter((value) => Number.isFinite(value) && value > 0 && value <= 1_000_000_000);
+  const minQuantity = quantities.length ? Math.min(...quantities) : 1;
+  const maxQuantity = quantities.length ? Math.max(...quantities) : minQuantity;
+  const quantityStep = maxQuantity > minQuantity ? Math.min(minQuantity, maxQuantity - minQuantity) : minQuantity;
+  const networksById = new Map();
+  for (const order of history) {
+    const networkId = String(order?.networkId || '');
+    const networkName = typeof order?.networkName === 'string' ? order.networkName.trim().slice(0, 50) : '';
+    if (!/^[A-Za-z0-9_-]{4,50}$/.test(networkId) || !networkName || networksById.has(networkId)) continue;
+    const feeToman = Number.isSafeInteger(order.networkFeeToman) && order.networkFeeToman >= 0 ? order.networkFeeToman : 0;
+    networksById.set(networkId, { id: networkId, name: networkName, feeToman });
   }
-  if (product?.priceMode === 'quote' && product.id === 'tg-stars') {
-    migratedProducts = true;
-    product = {
-      ...product, priceMode: 'fragment-ton', fragmentProduct: 'stars', tonMarketSymbol: '',
-      profitTomanPerUnit: Number.isSafeInteger(product.profitTomanPerUnit) ? product.profitTomanPerUnit : 0,
-      description: !product.description || product.description === 'درخواست خرید Stars برای حساب یا بات شما؛ مقدار و شیوه تحویل توسط پشتیبانی تأیید می‌شود.'
-        ? 'قیمت روز Stars بر اساس نرخ سرویس Fragment و تبدیل زنده به تومان؛ مقدار را برای دریافت مبلغ نهایی انتخاب کن.'
-        : product.description,
-    };
-  }
-  if (product?.priceMode === 'quote' && product.id === 'tg-premium') {
-    migratedProducts = true;
-    product = {
-      ...product, priceMode: 'fragment-ton', fragmentProduct: 'premium', tonMarketSymbol: '',
-      profitTomanPerUnit: Number.isSafeInteger(product.profitTomanPerUnit) ? product.profitTomanPerUnit : 0,
-      unit: 'ماه', minQuantity: 3, maxQuantity: 12, quantityStep: 3,
-      description: !product.description || product.description === 'ثبت درخواست اشتراک رسمی تلگرام؛ مدت و شرایط نهایی پیش از پرداخت هماهنگ می‌شود.'
-        ? 'قیمت زندهٔ اشتراک‌های ۳، ۶ و ۱۲ ماهه؛ قیمت نهایی پیش از ثبت سفارش محاسبه می‌شود.'
-        : product.description,
-    };
-  }
-  const defaults = DEFAULT_PRODUCTS.find((item) => item.id === product.id);
-  const rule = CATALOG_PRODUCT_RULES[product.id];
-  const normalized = {
-    ...product,
-    category: rule.category,
-    unit: defaults.unit,
-    priceMode: rule.priceMode,
-    priceToman: 0,
-    minQuantity: defaults.minQuantity,
-    maxQuantity: defaults.maxQuantity,
-    quantityStep: defaults.quantityStep,
-    enabled: typeof product.enabled === 'boolean' ? product.enabled : defaults.enabled,
-    profitTomanPerUnit: Number.isSafeInteger(product.profitTomanPerUnit) ? product.profitTomanPerUnit : 0,
-    name: typeof product.name === 'string' && product.name.trim() ? product.name.trim().slice(0, 100) : defaults.name,
-    description: typeof product.description === 'string' && product.description.trim() ? product.description.trim().slice(0, 500) : defaults.description,
+  const restoredProduct = {
+    id,
+    category,
+    name: typeof source.productName === 'string' && source.productName.trim() ? source.productName.trim().slice(0, 100) : `محصول بازیابی‌شده ${id}`,
+    description: 'بازیابی‌شده از سفارش‌های قبلی؛ قیمت، بازار و شبکه را بررسی و سپس در پنل فعال کن.',
+    unit,
+    priceMode,
+    priceToman: Number.isSafeInteger(source.priceToman) && source.priceToman > 0 ? source.priceToman : 0,
+    minQuantity,
+    maxQuantity,
+    quantityStep,
+    enabled: false,
+    marketSymbol: typeof source.marketSymbol === 'string' ? source.marketSymbol.slice(0, 30) : '',
+    marketBaseAsset: '',
+    markupBps: Number.isSafeInteger(source.markupBps) && source.markupBps >= 0 ? source.markupBps : 0,
+    tonMarketSymbol: typeof source.tonMarketSymbol === 'string' ? source.tonMarketSymbol.slice(0, 30) : '',
+    tonCostPerUnit: Number.isFinite(Number(source.tonCostPerUnit)) ? Number(source.tonCostPerUnit) : 0,
+    profitTomanPerUnit: Number.isSafeInteger(source.profitTomanPerUnit) ? source.profitTomanPerUnit : 0,
+    fragmentProduct: ['stars', 'premium'].includes(source.fragmentProduct) ? source.fragmentProduct : '',
+    networks: [...networksById.values()],
   };
-  if (rule.fragmentProduct) normalized.fragmentProduct = rule.fragmentProduct;
-  if (rule.fragmentProduct) normalized.tonMarketSymbol = '';
-  if (Object.entries({
-    category: normalized.category,
-    unit: normalized.unit,
-    priceMode: normalized.priceMode,
-    priceToman: normalized.priceToman,
-    minQuantity: normalized.minQuantity,
-    maxQuantity: normalized.maxQuantity,
-    quantityStep: normalized.quantityStep,
-    enabled: normalized.enabled,
-    fragmentProduct: normalized.fragmentProduct,
-  }).some(([key, value]) => product[key] !== value)) migratedProducts = true;
-  if (Object.hasOwn(normalized, 'tonMarketSymbol') && !rule.fragmentProduct) {
-    delete normalized.tonMarketSymbol;
-    migratedProducts = true;
-  }
-  return normalized;
+  products.push(restoredProduct);
+  existingProductIds.add(id);
+  restoredProductIds.push(id);
+}
+function inferMissingProductPriceMode(product) {
+  if (product.id === 'crypto-gram-sell') return 'ton-sell';
+  if (product.marketSymbol) return 'tabdeal';
+  if (product.tonMarketSymbol && Number(product.tonCostPerUnit) > 0) return 'telegram-ton';
+  if (['stars', 'premium'].includes(product.fragmentProduct) || ['tg-stars', 'tg-premium'].includes(product.id)) return 'fragment-ton';
+  if (Number(product.priceToman) > 0) return 'fixed';
+  return 'quote';
+}
+let repairedProductModes = false;
+products = products.map((product) => {
+  if (!product || typeof product !== 'object' || Array.isArray(product) || PRODUCT_PRICE_MODES.has(product.priceMode)) return product;
+  repairedProductModes = true;
+  return { ...product, priceMode: inferMissingProductPriceMode(product) };
 });
 if (!fs.existsSync(SETTINGS_FILE)) saveJson(SETTINGS_FILE, settings);
-if (!fs.existsSync(PRODUCTS_FILE) || migratedProducts) saveJson(PRODUCTS_FILE, products);
+const productCatalogChanged = repairedProductModes || restoredProductIds.length > 0;
+if (!productsFileExists) {
+  saveJson(PRODUCTS_FILE, products);
+} else if (productCatalogChanged) {
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const backupPath = `${PRODUCTS_FILE}.pre-repair-${stamp}.bak`;
+  try {
+    fs.copyFileSync(PRODUCTS_FILE, backupPath, fs.constants.COPYFILE_EXCL);
+    try { fs.chmodSync(backupPath, 0o600); } catch { /* platform may not support chmod */ }
+    saveJson(PRODUCTS_FILE, products);
+    console.warn(`[coinvexi] Preserved the original product catalog at ${path.basename(backupPath)} before recovery.`);
+    if (restoredProductIds.length) console.warn(`[coinvexi] Restored ${restoredProductIds.length} product(s) from saved order history; they are disabled until reviewed in the admin panel.`);
+  } catch (error) {
+    console.error(`[coinvexi] Could not back up ${path.basename(PRODUCTS_FILE)}; the original product file was left untouched: ${error.message}`);
+  }
+}
 if (!fs.existsSync(WALLETS_FILE)) saveJson(WALLETS_FILE, walletStore);
 
 const sha256 = (text) => crypto.createHash('sha256').update(String(text)).digest('hex');
@@ -672,8 +677,7 @@ function parseProduct(body, existing = null) {
   const priceMode = ['quote', 'fixed', 'tabdeal', 'telegram-ton', 'fragment-ton', 'ton-sell'].includes(body.priceMode) ? body.priceMode : '';
   if (!priceMode) return { error: 'مدل قیمت معتبر نیست.' };
   const catalogRule = CATALOG_PRODUCT_RULES[id];
-  if (!ALLOW_TEST_CATALOG_PRODUCTS) {
-    if (!catalogRule) return { error: 'فهرست فروشگاه ثابت است و فقط پریمیوم، Stars و یک محصول TON را می‌پذیرد.' };
+  if (!ALLOW_TEST_CATALOG_PRODUCTS && catalogRule) {
     const allowedPriceModes = catalogRule.priceModes || [catalogRule.priceMode];
     if (category !== catalogRule.category || !allowedPriceModes.includes(priceMode))
       return { error: id === 'crypto-ton'
@@ -719,7 +723,7 @@ function parseProduct(body, existing = null) {
   let fragmentProduct = '';
   if (priceMode === 'tabdeal') {
     marketSymbol = cleanText(body.marketSymbol, 30).toUpperCase();
-    marketBaseAsset = id === 'crypto-ton'
+    marketBaseAsset = unit.toUpperCase() === 'TON'
       ? cleanText(body.marketBaseAsset || unit, 12).toUpperCase()
       : unit.toUpperCase();
     if (!/^[A-Z0-9_]{3,30}$/.test(marketSymbol)) return { error: 'بازار Tabdeal را از فهرست بازارهای فعال انتخاب کن.' };
@@ -1872,8 +1876,14 @@ const server = http.createServer(async (req, res) => {
           if (parsed.product.priceMode === 'tabdeal') {
             const markets = await getTabdealMarkets();
             const market = markets.find((item) => String(item.symbol || '').toUpperCase() === parsed.product.marketSymbol);
-            if (!validateTabdealMarket(market, parsed.product)) return sendJson(res, 400, { error: 'بازار انتخابی در فهرست بازارهای فعال IRT این ارز نیست.' });
-            parsed.product.marketSymbol = market.symbol;
+            const currentProduct = products[index];
+            const unchangedDisabledMarket = parsed.product.enabled === false
+              && currentProduct.priceMode === 'tabdeal'
+              && currentProduct.marketSymbol === parsed.product.marketSymbol
+              && (currentProduct.marketBaseAsset || currentProduct.unit) === parsed.product.marketBaseAsset;
+            if (!validateTabdealMarket(market, parsed.product) && !unchangedDisabledMarket)
+              return sendJson(res, 400, { error: 'بازار انتخابی در فهرست بازارهای فعال IRT این ارز نیست؛ برای ذخیرهٔ موقتِ محصول غیرفعال، نماد بازار قبلی را دست‌نخورده نگه دار.' });
+            if (validateTabdealMarket(market, parsed.product)) parsed.product.marketSymbol = market.symbol;
           } else if (parsed.product.priceMode === 'telegram-ton') {
             const markets = await getTabdealMarkets();
             const market = markets.find((item) => String(item.symbol || '').toUpperCase() === parsed.product.tonMarketSymbol
