@@ -51,10 +51,12 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
   let currentTradePrice = '100000.0000000000000000';
   const btcTradePrice = '500000000000.0000000000000000';
   const gramTradePrice = '221604.0000000000000000';
+  const tonTradePrice = '3500000.0000000000000000';
   const marketList = [
     { symbol: 'USDTIRT', tabdealSymbol: 'USDT_IRT', status: 'TRADING', baseAsset: 'USDT', quoteAsset: 'IRT', isSpotTradingAllowed: true },
     { symbol: 'BTCIRT', tabdealSymbol: 'BTC_IRT', status: 'TRADING', baseAsset: 'BTC', quoteAsset: 'IRT', isSpotTradingAllowed: true },
     { symbol: 'GRAMIRT', tabdealSymbol: 'GRAM_IRT', status: 'TRADING', baseAsset: 'GRAM', quoteAsset: 'IRT', isSpotTradingAllowed: true },
+    { symbol: 'TONIRT', tabdealSymbol: 'TON_IRT', status: 'TRADING', baseAsset: 'TON', quoteAsset: 'IRT', isSpotTradingAllowed: true },
     { symbol: 'USDTUSDC', tabdealSymbol: 'USDT_USDC', status: 'TRADING', baseAsset: 'USDT', quoteAsset: 'USDC', isSpotTradingAllowed: true },
     { symbol: 'OLDIRT', tabdealSymbol: 'OLD_IRT', status: 'BREAK', baseAsset: 'OLD', quoteAsset: 'IRT', isSpotTradingAllowed: false },
   ];
@@ -68,13 +70,13 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     }
     if (req.method === 'GET' && url.pathname === '/r/api/v1/trades') {
       const symbol = url.searchParams.get('symbol');
-      if (!['USDTIRT', 'BTCIRT', 'GRAMIRT'].includes(symbol)) {
+      if (!['USDTIRT', 'BTCIRT', 'GRAMIRT', 'TONIRT'].includes(symbol)) {
         res.writeHead(400);
         res.end(JSON.stringify({ code: 1206, msg: 'market not found' }));
         return;
       }
-      const tradePrice = symbol === 'BTCIRT' ? btcTradePrice : symbol === 'GRAMIRT' ? gramTradePrice : currentTradePrice;
-      const previousTradePrice = symbol === 'GRAMIRT' ? '221000.0000000000000000' : '99000.00000000';
+      const tradePrice = symbol === 'BTCIRT' ? btcTradePrice : symbol === 'GRAMIRT' ? gramTradePrice : symbol === 'TONIRT' ? tonTradePrice : currentTradePrice;
+      const previousTradePrice = symbol === 'GRAMIRT' ? '221000.0000000000000000' : symbol === 'TONIRT' ? '3490000.0000000000000000' : '99000.00000000';
       res.end(JSON.stringify([
         { id: 18, price: tradePrice, qty: '1.00000000', time: latestTradeTime, isBuyerMaker: false },
         { id: 17, price: previousTradePrice, qty: '1.00000000', time: latestTradeTime - 500, isBuyerMaker: true },
@@ -220,7 +222,7 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
 
     const allMarketsResponse = await call(base, '/api/admin/tabdeal/markets', { cookie: adminCookie });
     assert.equal(allMarketsResponse.status, 200);
-    assert.deepEqual(allMarketsResponse.data.markets.map((market) => market.baseAsset), ['USDT', 'BTC', 'GRAM']);
+    assert.deepEqual(allMarketsResponse.data.markets.map((market) => market.baseAsset), ['USDT', 'BTC', 'GRAM', 'TON']);
     const marketsResponse = await call(base, '/api/admin/tabdeal/markets?baseAsset=USDT', { cookie: adminCookie });
     assert.equal(marketsResponse.status, 200);
     assert.deepEqual(marketsResponse.data.markets.map((market) => market.symbol), ['USDTIRT']);
@@ -229,6 +231,10 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     assert.equal(gramMarkets.status, 200);
     assert.deepEqual(gramMarkets.data.markets.map((market) => market.symbol), ['GRAMIRT']);
     assert.equal(gramMarkets.data.markets[0].tabdealSymbol, 'GRAM_IRT');
+    const tonMarkets = await call(base, '/api/admin/tabdeal/markets?baseAsset=TON', { cookie: adminCookie });
+    assert.equal(tonMarkets.status, 200);
+    assert.deepEqual(tonMarkets.data.markets.map((market) => market.symbol), ['TONIRT']);
+    assert.equal(tonMarkets.data.markets[0].tabdealSymbol, 'TON_IRT');
     const liveMarketTest = await call(base, `/api/admin/tabdeal/test-rate?${new URLSearchParams({ baseAsset: 'USDT', symbol: 'USDTIRT' })}`, { cookie: adminCookie });
     assert.equal(liveMarketTest.status, 200);
     assert.equal(liveMarketTest.data.priceToman, currentTradePrice);
@@ -237,6 +243,9 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     assert.equal(gramMarketTest.status, 200, 'Tabdeal prices padded with 16 decimal zeroes must parse for GRAMIRT');
     assert.equal(gramMarketTest.data.marketSymbol, 'GRAMIRT');
     assert.equal(gramMarketTest.data.priceToman, gramTradePrice);
+    const tonMarketTest = await call(base, `/api/admin/tabdeal/test-rate?${new URLSearchParams({ baseAsset: 'TON', symbol: 'TONIRT' })}`, { cookie: adminCookie });
+    assert.equal(tonMarketTest.status, 200);
+    assert.equal(tonMarketTest.data.priceToman, tonTradePrice);
     const mismatchedMarketTest = await call(base, `/api/admin/tabdeal/test-rate?${new URLSearchParams({ baseAsset: 'BTC', symbol: 'USDTIRT' })}`, { cookie: adminCookie });
     assert.equal(mismatchedMarketTest.status, 400, 'the diagnostic must reject a mismatched asset and pair');
     const badQuoteMarket = await call(base, '/api/admin/products', {
@@ -272,6 +281,17 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     });
     assert.equal(liveGramProduct.status, 201);
     assert.equal(liveGramProduct.data.product.marketSymbol, 'GRAMIRT', 'the product should keep Tabdeal’s canonical GRAMIRT symbol');
+    const telegramTonProduct = await call(base, '/api/admin/products', {
+      method: 'POST', cookie: adminCookie,
+      body: {
+        id: 'tg-ton-premium', category: 'telegram', name: 'تلگرام پریمیوم با نرخ TON',
+        description: 'اشتراک پریمیوم؛ مبلغ نهایی پیش از پرداخت نمایش داده می‌شود.', unit: 'سفارش',
+        priceMode: 'telegram-ton', tonMarketSymbol: 'TONIRT', tonCostPerUnit: 2, profitTomanPerUnit: 50000,
+        minQuantity: 1, maxQuantity: 5, quantityStep: 1, enabled: true,
+      },
+    });
+    assert.equal(telegramTonProduct.status, 201);
+    assert.equal(telegramTonProduct.data.product.tonMarketSymbol, 'TONIRT');
     const tinyBtcProduct = await call(base, '/api/admin/products', {
       method: 'POST', cookie: adminCookie,
       body: {
@@ -309,6 +329,37 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     assert.equal(gramQuote.data.subtotalToman, 227144);
     assert.equal(gramQuote.data.networkFeeToman, 700);
     assert.equal(gramQuote.data.totalToman, 227844);
+    const publicTelegramTonProduct = (await call(base, '/api/products')).data.products.find((product) => product.id === 'tg-ton-premium');
+    assert.equal(publicTelegramTonProduct.description, 'اشتراک پریمیوم؛ مبلغ نهایی پیش از پرداخت نمایش داده می‌شود.');
+    assert.equal(publicTelegramTonProduct.priceMode, 'telegram-ton');
+    assert.equal('tonCostPerUnit' in publicTelegramTonProduct, false);
+    assert.equal('profitTomanPerUnit' in publicTelegramTonProduct, false);
+    const telegramTonRate = liveRates.data.prices.find((price) => price.productId === 'tg-ton-premium');
+    assert.equal(telegramTonRate.available, true);
+    assert.equal(telegramTonRate.sellUnitRateToman, '7050000');
+    const telegramTonQuote = await call(base, `/api/quotes?${new URLSearchParams({ productId: 'tg-ton-premium', quantity: '1' })}`);
+    assert.equal(telegramTonQuote.status, 200);
+    assert.equal(telegramTonQuote.data.totalToman, 7050000);
+    assert.equal('sellUnitRateToman' in telegramTonQuote.data, false);
+    assert.equal('subtotalToman' in telegramTonQuote.data, false);
+    assert.equal('tonCostPerUnit' in telegramTonQuote.data, false);
+    assert.equal('profitTomanPerUnit' in telegramTonQuote.data, false);
+    const telegramTonOrder = await call(base, '/api/orders', {
+      method: 'POST', body: {
+        productId: 'tg-ton-premium', quantity: 1, contact: '@telegram_customer', destination: '@customer_account',
+        quoteToken: telegramTonQuote.data.quoteToken,
+      },
+    });
+    assert.equal(telegramTonOrder.status, 201);
+    assert.equal(telegramTonOrder.data.totalToman, 7050000);
+    assert.equal('sellUnitRateToman' in telegramTonOrder.data, false);
+    const telegramTonTracked = await call(base, '/api/orders/track', {
+      method: 'POST', body: { code: telegramTonOrder.data.code, secret: telegramTonOrder.data.trackSecret },
+    });
+    assert.equal(telegramTonTracked.status, 200);
+    assert.equal(telegramTonTracked.data.totalToman, 7050000);
+    assert.equal('tonCostPerUnit' in telegramTonTracked.data, false);
+    assert.equal('profitTomanPerUnit' in telegramTonTracked.data, false);
     const tinyBtcQuote = await call(base, `/api/quotes?${new URLSearchParams({ productId: 'tiny-btc', quantity: '1e-8', networkId: 'net-btc' })}`);
     assert.equal(tinyBtcQuote.status, 200);
     assert.equal(tinyBtcQuote.data.sellUnitRateToman, '512500000000');
@@ -328,8 +379,11 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     assert.equal((await call(base, `/api/quotes?${new URLSearchParams({ productId: 'live-usdt', quantity: '2', networkId: 'not-a-network' })}`)).status, 400);
     const liveOrderBody = {
       productId: 'live-usdt', quantity: 2, contact: '@live_customer', destination: 'TXYZ123456789wallet',
+      memo: '123456789', memoNotRequired: false,
       quoteToken: liveQuote.data.quoteToken, networkId: 'net-trc20',
     };
+    const missingMemo = await call(base, '/api/orders', { method: 'POST', body: { ...liveOrderBody, memo: '' } });
+    assert.equal(missingMemo.status, 400, 'an unchecked no-memo box must require the network memo/tag');
     const liveOrder = await call(base, '/api/orders', { method: 'POST', body: liveOrderBody });
     assert.equal(liveOrder.status, 201);
     assert.equal(liveOrder.data.totalToman, 205700);
@@ -342,10 +396,19 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     assert.equal(duplicateLiveOrder.data.code, liveOrder.data.code);
     const alteredReplay = await call(base, '/api/orders', { method: 'POST', body: { ...liveOrderBody, destination: 'different-wallet-address' } });
     assert.equal(alteredReplay.status, 409, 'a quote token must not be reused for a different request');
+    const alteredMemoReplay = await call(base, '/api/orders', { method: 'POST', body: { ...liveOrderBody, memo: 'different-tag' } });
+    assert.equal(alteredMemoReplay.status, 409, 'a quote token must also bind the destination memo/tag');
     const liveAdminOrders = await call(base, '/api/admin/orders', { cookie: adminCookie });
     const adminLiveOrder = liveAdminOrders.data.orders.find((order) => order.code === liveOrder.data.code);
     assert.equal(adminLiveOrder.baseUnitPriceToman, currentTradePrice, 'only the authenticated admin view may see the upstream base rate');
     assert.equal(adminLiveOrder.networkName, 'TRC20');
+    assert.equal(adminLiveOrder.destination, 'TXYZ123456789wallet');
+    assert.equal(adminLiveOrder.memo, '123456789');
+    assert.equal(adminLiveOrder.memoNotRequired, false);
+    const adminTelegramTonOrder = liveAdminOrders.data.orders.find((order) => order.code === telegramTonOrder.data.code);
+    assert.equal(adminTelegramTonOrder.tonCostPerUnit, 2);
+    assert.equal(adminTelegramTonOrder.profitTomanPerUnit, 50000);
+    assert.equal(adminTelegramTonOrder.tonMarketPriceToman, tonTradePrice);
     const liveTrackedOrder = await call(base, '/api/orders/track', {
       method: 'POST', body: { code: liveOrder.data.code, secret: liveOrder.data.trackSecret },
     });
@@ -353,6 +416,9 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     assert.equal(liveTrackedOrder.data.totalToman, 205700);
     assert.equal(liveTrackedOrder.data.subtotalToman, 205000);
     assert.equal(liveTrackedOrder.data.networkFeeToman, 700);
+    assert.equal('destination' in liveTrackedOrder.data, false);
+    assert.equal('memo' in liveTrackedOrder.data, false);
+    assert.equal('memoNotRequired' in liveTrackedOrder.data, false);
     assert.equal('baseUnitPriceToman' in liveTrackedOrder.data, false);
     assert.equal('marketSymbol' in liveTrackedOrder.data, false);
     assert.ok(upstreamCalls.some((entry) => entry.pathname === '/r/api/v1/exchangeInfo'));

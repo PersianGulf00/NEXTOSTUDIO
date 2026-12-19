@@ -54,6 +54,8 @@
 .order-modal-card .field input::placeholder,.order-modal-card .field textarea::placeholder{color:var(--ink-faint)}
 .order-modal-card .field textarea{resize:vertical;min-height:78px;line-height:1.8}
 .order-modal-card .field small{display:block;margin-top:6px;color:var(--ink-faint);font-size:11.5px;line-height:1.8}
+.order-memo-toggle{display:flex;align-items:center;gap:9px;margin:9px 0 13px;color:var(--ink-dim);font-size:13px;font-weight:700;cursor:pointer}
+.order-memo-toggle input{width:18px;height:18px;margin:0;accent-color:var(--gold)}
 .order-price-preview{margin:4px 0 14px;padding:12px 14px;border:1px solid rgba(216,180,106,.28);border-radius:12px;background:rgba(216,180,106,.07);color:var(--gold);font-size:13px;line-height:1.9}.quote-line{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.quote-line b{font-weight:800;text-align:left}.quote-total{border-top:1px solid rgba(216,180,106,.28);margin-top:6px;padding-top:7px;font-size:15px;font-weight:900}.quote-note{display:block;margin-top:7px;color:var(--ink-faint);font-size:11px;font-weight:500}
 .order-modal-card #order-submit{width:100%;margin-top:3px}
 .security-callout{padding:11px 13px;margin:12px 0;border-radius:12px;border:1px solid rgba(94,231,255,.24);background:rgba(94,231,255,.055);color:#b8eef6;font-size:12px;line-height:1.9}

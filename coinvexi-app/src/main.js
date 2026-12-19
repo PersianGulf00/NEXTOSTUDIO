@@ -146,10 +146,11 @@ const productIcon = (product) => {
   if (ticker.includes('TON')) return '◈';
   return '◇';
 };
+const isLivePriceMode = (mode) => mode === 'tabdeal' || mode === 'telegram-ton';
 const priceLabel = (product) => {
-  if (product.priceMode === 'tabdeal') {
+  if (isLivePriceMode(product.priceMode)) {
     const price = livePrices.get(product.id);
-    return price?.available ? `${faNum(price.sellUnitRateToman, 6)} تومان / ${esc(product.unit || 'واحد')}` : 'نرخ زنده موقتاً در دسترس نیست';
+    return price?.available ? `${faNum(price.sellUnitRateToman, 6)} تومان / ${esc(product.unit || 'واحد')}` : 'قیمت زنده موقتاً در دسترس نیست';
   }
   if (product.priceMode === 'fixed' && Number(product.priceToman) > 0) return `${faNum(product.priceToman)} تومان / ${esc(product.unit || 'واحد')}`;
   return 'قیمت پس از استعلام';
@@ -177,8 +178,8 @@ function renderProducts() {
       <div class="product-top"><span class="product-icon" aria-hidden="true">${productIcon(product)}</span><span class="product-tag">${categoryLabel(product.category)}</span></div>
       <h3>${esc(product.name)}</h3>
       <p class="product-description">${esc(product.description)}</p>
-      <div class="product-foot"><div><span class="product-price-label">${product.priceMode === 'tabdeal' ? 'نرخ فروش لحظه‌ای' : product.priceMode === 'fixed' ? 'قیمت فروش' : 'نرخ نهایی'}</span><strong class="product-price">${priceLabel(product)}</strong></div><span class="product-unit">${product.priceMode === 'tabdeal' ? 'هزینه شبکه در پیش‌فاکتور جداگانه محاسبه می‌شود' : product.priceMode === 'fixed' ? `به‌ازای هر ${esc(product.unit || 'واحد')}` : 'تأیید پیش از پرداخت'}</span></div>
-      <button class="btn ${product.category === 'crypto' ? 'btn-ghost' : 'btn-primary'} product-action" type="button" data-order-product="${esc(product.id)}"><span class="btn-label">${product.priceMode === 'tabdeal' ? 'دریافت پیش‌فاکتور' : 'ثبت درخواست'}</span><span class="btn-arrow" aria-hidden="true">↙</span></button>
+      <div class="product-foot"><div><span class="product-price-label">${product.priceMode === 'tabdeal' ? 'نرخ فروش لحظه‌ای' : product.priceMode === 'telegram-ton' ? 'قیمت نهایی' : product.priceMode === 'fixed' ? 'قیمت فروش' : 'نرخ نهایی'}</span><strong class="product-price">${priceLabel(product)}</strong></div><span class="product-unit">${product.priceMode === 'tabdeal' ? 'هزینه شبکه در پیش‌فاکتور جداگانه محاسبه می‌شود' : product.priceMode === 'telegram-ton' ? `مبلغ نهایی به‌ازای هر ${esc(product.unit || 'واحد')}` : product.priceMode === 'fixed' ? `به‌ازای هر ${esc(product.unit || 'واحد')}` : 'تأیید پیش از پرداخت'}</span></div>
+      <button class="btn ${product.category === 'crypto' ? 'btn-ghost' : 'btn-primary'} product-action" type="button" data-order-product="${esc(product.id)}"><span class="btn-label">${product.priceMode === 'tabdeal' ? 'دریافت پیش‌فاکتور' : product.priceMode === 'telegram-ton' ? 'دریافت قیمت نهایی' : 'ثبت درخواست'}</span><span class="btn-arrow" aria-hidden="true">↙</span></button>
     </article>`).join('');
 }
 
@@ -218,6 +219,13 @@ function formatQuantity(value, digits = 8) {
 function updateQuotePreview(quote) {
   const preview = $('#order-price-preview');
   const updated = new Date(quote.lastTradeAt).toLocaleString('fa-IR', { dateStyle:'short', timeStyle:'short' });
+  if (selectedProduct?.priceMode === 'telegram-ton') {
+    preview.innerHTML = `
+      <div class="quote-line quote-total"><span>مبلغ نهایی ${formatQuantity(quote.quantity)} ${esc(quote.unit)}:</span><b>${faNum(quote.totalToman)} تومان</b></div>
+      <small class="quote-note">آخرین به‌روزرسانی نرخ: ${esc(updated)} · پیش‌فاکتور حدود یک دقیقه اعتبار دارد.</small>`;
+    preview.hidden = false;
+    return;
+  }
   preview.innerHTML = `
     <div class="quote-line"><span>نرخ فروش هر ${esc(quote.unit)}:</span><b>${faNum(quote.sellUnitRateToman,6)} تومان</b></div>
     <div class="quote-line"><span>مبلغ ${formatQuantity(quote.quantity)} ${esc(quote.unit)}:</span><b>${faNum(quote.subtotalToman)} تومان</b></div>
@@ -227,21 +235,24 @@ function updateQuotePreview(quote) {
   preview.hidden = false;
 }
 async function refreshLiveQuote() {
-  if (!selectedProduct || selectedProduct.priceMode !== 'tabdeal' || orderModal?.hidden) return;
+  if (!selectedProduct || !isLivePriceMode(selectedProduct.priceMode) || orderModal?.hidden) return;
   const requestId = ++quoteRequestSequence;
   const preview = $('#order-price-preview');
   const quantity = validQuantity(selectedProduct, $('#order-quantity').value);
-  const networkId = $('#order-network').value;
+  const isTabdealCrypto = selectedProduct.priceMode === 'tabdeal';
+  const networkId = isTabdealCrypto ? $('#order-network').value : '';
   activeLiveQuote = null;
-  if (quantity === null || !networkId) {
-    preview.textContent = 'مقدار و شبکه را انتخاب کن تا پیش‌فاکتور محاسبه شود.';
+  if (quantity === null || (isTabdealCrypto && !networkId)) {
+    preview.textContent = isTabdealCrypto ? 'مقدار و شبکه را انتخاب کن تا پیش‌فاکتور محاسبه شود.' : 'مقدار را بررسی کن تا قیمت نهایی محاسبه شود.';
     preview.hidden = false;
     return;
   }
-  preview.textContent = 'در حال دریافت نرخ فروش و محاسبه هزینه شبکه…';
+  preview.textContent = isTabdealCrypto ? 'در حال دریافت نرخ فروش و محاسبه هزینه شبکه…' : 'در حال محاسبه مبلغ نهایی…';
   preview.hidden = false;
   try {
-    const query = new URLSearchParams({ productId:selectedProduct.id, quantity:String(quantity), networkId });
+    const params = { productId:selectedProduct.id, quantity:String(quantity) };
+    if (networkId) params.networkId = networkId;
+    const query = new URLSearchParams(params);
     const quote = await api(`/api/quotes?${query}`);
     if (requestId !== quoteRequestSequence || orderModal.hidden) return;
     activeLiveQuote = quote;
@@ -255,7 +266,7 @@ async function refreshLiveQuote() {
 function updatePricePreview() {
   const preview = $('#order-price-preview');
   if (!preview || !selectedProduct) return;
-  if (selectedProduct.priceMode === 'tabdeal') {
+  if (isLivePriceMode(selectedProduct.priceMode)) {
     clearTimeout(quoteDebounceTimer);
     quoteRequestSequence += 1;
     activeLiveQuote = null;
@@ -272,6 +283,18 @@ function updatePricePreview() {
     preview.hidden = false;
   }
 }
+function syncMemoInput(isCrypto = selectedProduct?.category === 'crypto') {
+  const noMemo = $('#order-memo-not-required').checked;
+  const toggle = $('#order-memo-toggle-row');
+  const field = $('#order-memo-field');
+  const input = $('#order-memo');
+  toggle.hidden = !isCrypto;
+  field.hidden = !isCrypto || noMemo;
+  input.disabled = !isCrypto || noMemo;
+  input.required = isCrypto && !noMemo;
+  if (!isCrypto || noMemo) input.value = '';
+}
+
 function openOrder(productId) {
   selectedProduct = allProducts.find((item) => item.id === productId);
   if (!selectedProduct || !orderModal) return;
@@ -296,25 +319,27 @@ function openOrder(productId) {
   $('#quantity-help').textContent = isSingle ? 'برای این خدمت یک مورد ثبت می‌شود.' : `مقدار مجاز: ${formatQuantity(min)} تا ${formatQuantity(max)} ${selectedProduct.unit || 'واحد'}؛ گام ${formatQuantity(step)}.`;
   const isCrypto = selectedProduct.category === 'crypto';
   const isLiveCrypto = isCrypto && selectedProduct.priceMode === 'tabdeal';
+  const usesLiveQuote = isLivePriceMode(selectedProduct.priceMode);
   $('#crypto-warning').hidden = !isCrypto;
   $('#order-network-field').hidden = !isLiveCrypto;
   $('#order-network').required = isLiveCrypto;
   $('#order-network').innerHTML = isLiveCrypto
     ? (selectedProduct.networks || []).map((network) => `<option value="${esc(network.id)}">${esc(network.name)} · هزینه ${faNum(network.feeToman)} تومان</option>`).join('')
     : '';
-  $('#destination-label').textContent = isLiveCrypto ? 'نشانی عمومی کیف پول دریافت‌کننده' : isCrypto ? 'رمزارز، شبکه و نشانی عمومی کیف پول' : 'نام کاربری تلگرام و جزئیات تحویل';
-  $('#order-destination').placeholder = isLiveCrypto
-    ? 'نشانی عمومی کیف پول دریافت‌کننده'
-    : isCrypto ? 'نمونه: USDT، شبکه موردنظر و نشانی عمومی کیف پول دریافت‌کننده' : 'نمونه: نام کاربری عمومی تلگرام و توضیح کوتاه خدمت موردنیاز';
+  $('#destination-label').textContent = isCrypto ? 'آدرس کیف پول دریافت‌کننده' : 'نام کاربری تلگرام یا مقصد تحویل';
+  $('#order-destination').placeholder = isCrypto
+    ? 'آدرس عمومی کیف پول دریافت‌کننده را وارد کن'
+    : 'نمونه: نام کاربری عمومی تلگرام و توضیح کوتاه خدمت موردنیاز';
   $('#destination-help').textContent = isLiveCrypto
-    ? 'شبکه را از فهرست بالا انتخاب کن و فقط نشانی عمومی کیف پول را بنویس.'
-    : isCrypto ? 'شبکه و نشانی را با دقت بررسی کن؛ انتخاب نهایی بعد از تأیید پشتیبانی است.' : 'فقط نام کاربری عمومی و اطلاعات لازم برای انجام خدمت را بنویس.';
+    ? 'شبکه را از فهرست بالا انتخاب کن و آدرس عمومی کیف پول را بنویس.'
+    : isCrypto ? 'آدرس عمومی کیف پول را وارد کن؛ در صورت نیاز شبکه را هم در توضیحات بنویس.' : 'نام کاربری عمومی و اطلاعات لازم برای انجام خدمت را بنویس.';
+  syncMemoInput(isCrypto);
   $('#order-title').textContent = isCrypto ? 'درخواست خرید رمزارز' : 'درخواست خدمت تلگرام';
   orderModal.hidden = false;
   document.body.style.overflow = 'hidden';
   if (lenis) lenis.stop();
   updatePricePreview();
-  if (isLiveCrypto) quoteRefreshTimer = setInterval(refreshLiveQuote, 20_000);
+  if (usesLiveQuote) quoteRefreshTimer = setInterval(refreshLiveQuote, 20_000);
   setTimeout(() => $('#order-contact')?.focus(), 40);
 }
 
@@ -325,6 +350,7 @@ $('#products-grid')?.addEventListener('click', (event) => {
 $$('[data-order-close]').forEach((element) => element.addEventListener('click', closeOrderModal));
 $('#order-quantity')?.addEventListener('input', updatePricePreview);
 $('#order-network')?.addEventListener('change', updatePricePreview);
+$('#order-memo-not-required')?.addEventListener('change', () => syncMemoInput());
 $('#order-track-now')?.addEventListener('click', () => {
   if (!lastOrderCredentials) return;
   $('#track-code').value = lastOrderCredentials.code;
@@ -361,15 +387,20 @@ $('#order-form')?.addEventListener('submit', async (event) => {
   if (quantity === null) return statusText($('#order-status'), 'مقدار واردشده با بازه یا گام مجاز سازگار نیست.');
   const contact = $('#order-contact').value.trim();
   const destination = $('#order-destination').value.trim();
-  const isLive = selectedProduct.priceMode === 'tabdeal';
-  const networkId = isLive ? $('#order-network').value : '';
-  if (isLive && !networkId) return statusText($('#order-status'), 'شبکه انتقال را انتخاب کن.');
+  const isCrypto = selectedProduct.category === 'crypto';
+  const memo = isCrypto ? $('#order-memo').value.trim() : '';
+  const memoNotRequired = isCrypto ? $('#order-memo-not-required').checked : false;
+  const usesLiveQuote = isLivePriceMode(selectedProduct.priceMode);
+  const isLiveCrypto = selectedProduct.priceMode === 'tabdeal';
+  const networkId = isLiveCrypto ? $('#order-network').value : '';
+  if (isLiveCrypto && !networkId) return statusText($('#order-status'), 'شبکه انتقال را انتخاب کن.');
   if (contact.length < 3) return statusText($('#order-status'), 'یک راه ارتباطی معتبر وارد کن.');
-  if (destination.length < 3) return statusText($('#order-status'), 'جزئیات لازم برای تحویل را وارد کن.');
-  if (isLive && (!activeLiveQuote || Date.parse(activeLiveQuote.expiresAt) <= Date.now() || activeLiveQuote.quantity !== quantity || activeLiveQuote.networkId !== networkId)) {
+  if (destination.length < 3) return statusText($('#order-status'), isCrypto ? 'آدرس کیف پول را وارد کن.' : 'جزئیات لازم برای تحویل را وارد کن.');
+  if (isCrypto && !memoNotRequired && !memo) return statusText($('#order-status'), 'Memo/Tag شبکه را وارد کن یا تیکِ نداشتن Memo/Tag را بزن.');
+  if (usesLiveQuote && (!activeLiveQuote || Date.parse(activeLiveQuote.expiresAt) <= Date.now() || activeLiveQuote.quantity !== quantity || (isLiveCrypto && activeLiveQuote.networkId !== networkId))) {
     clearTimeout(quoteDebounceTimer);
     await refreshLiveQuote();
-    if (!activeLiveQuote || activeLiveQuote.quantity !== quantity || activeLiveQuote.networkId !== networkId || Date.parse(activeLiveQuote.expiresAt) <= Date.now())
+    if (!activeLiveQuote || activeLiveQuote.quantity !== quantity || (isLiveCrypto && activeLiveQuote.networkId !== networkId) || Date.parse(activeLiveQuote.expiresAt) <= Date.now())
       return statusText($('#order-status'), 'پیش‌فاکتور معتبر دریافت نشد؛ اتصال را بررسی و دوباره تلاش کن.');
   }
   const button = $('#order-submit');
@@ -381,7 +412,8 @@ $('#order-form')?.addEventListener('submit', async (event) => {
       quantity,
       contact,
       destination,
-      ...(isLive ? { quoteToken:activeLiveQuote.quoteToken, networkId } : {}),
+      ...(isCrypto ? { memo, memoNotRequired } : {}),
+      ...(usesLiveQuote ? { quoteToken:activeLiveQuote.quoteToken, ...(isLiveCrypto ? { networkId } : {}) } : {}),
     } });
     lastOrderCredentials = { code: result.code, secret: result.trackSecret };
     $('#order-success-code').textContent = result.code;
@@ -396,7 +428,7 @@ $('#order-form')?.addEventListener('submit', async (event) => {
     $('#order-success').hidden = false;
     statusText($('#order-status'), '');
   } catch (error) {
-    if (isLive && error.status === 409) {
+    if (usesLiveQuote && error.status === 409) {
       await refreshLiveQuote();
       statusText($('#order-status'), 'پیش‌فاکتور قبلی معتبر نبود؛ نرخ تازه را بررسی کن و دوباره ثبت کن.');
     } else {
@@ -494,7 +526,7 @@ async function refreshLivePrices() {
     renderProducts();
   } catch {
     livePrices.clear();
-    for (const product of allProducts) if (product.priceMode === 'tabdeal') livePrices.set(product.id, { available:false });
+    for (const product of allProducts) if (isLivePriceMode(product.priceMode)) livePrices.set(product.id, { available:false });
     renderProducts();
   }
 }

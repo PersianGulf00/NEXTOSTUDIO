@@ -287,9 +287,10 @@ function parseProduct(body, existing = null) {
   if (name.length < 2) return { error: 'نام محصول باید حداقل ۲ حرف باشد.' };
   const id = existing?.id || cleanText(body.id, 50) || `p_${crypto.randomBytes(6).toString('hex')}`;
   if (!/^[A-Za-z0-9_-]{3,50}$/.test(id)) return { error: 'شناسه محصول باید ۳ تا ۵۰ حرف انگلیسی، عدد، خط تیره یا زیرخط باشد.' };
-  const priceMode = ['quote', 'fixed', 'tabdeal'].includes(body.priceMode) ? body.priceMode : '';
+  const priceMode = ['quote', 'fixed', 'tabdeal', 'telegram-ton'].includes(body.priceMode) ? body.priceMode : '';
   if (!priceMode) return { error: 'مدل قیمت معتبر نیست.' };
   if (priceMode === 'tabdeal' && category !== 'crypto') return { error: 'نرخ زنده Tabdeal فقط برای محصول رمزارز قابل استفاده است.' };
+  if (priceMode === 'telegram-ton' && category !== 'telegram') return { error: 'قیمت‌گذاری با هزینه TON فقط برای خدمات تلگرام قابل استفاده است.' };
   const priceToman = priceMode === 'fixed' ? Math.round(Number(body.priceToman)) : 0;
   if (priceMode === 'fixed' && (!Number.isFinite(priceToman) || priceToman < 1 || priceToman > 1_000_000_000_000))
     return { error: 'قیمت فروش ثابت باید عدد صحیحی بین ۱ تا ۱٬۰۰۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان باشد.' };
@@ -315,6 +316,9 @@ function parseProduct(body, existing = null) {
   if (networkResult.error) return networkResult;
   let marketSymbol = '';
   let markupBps = 0;
+  let tonMarketSymbol = '';
+  let tonCostPerUnit = 0;
+  let profitTomanPerUnit = 0;
   if (priceMode === 'tabdeal') {
     marketSymbol = cleanText(body.marketSymbol, 30).toUpperCase();
     if (!/^[A-Z0-9_]{3,30}$/.test(marketSymbol)) return { error: 'بازار Tabdeal را از فهرست بازارهای فعال انتخاب کن.' };
@@ -323,12 +327,24 @@ function parseProduct(body, existing = null) {
       return { error: 'افزایش نرخ فروش باید بین ۰٫۰۱ تا ۵۰۰ درصد و با دقت حداکثر دو رقم اعشار باشد.' };
     markupBps = Math.round(markupPercent * 100);
     if (networkResult.networks.length === 0) return { error: 'برای نرخ زنده، دست‌کم یک شبکه و هزینه انتقال آن را تعریف کن.' };
+  } else if (priceMode === 'telegram-ton') {
+    tonMarketSymbol = cleanText(body.tonMarketSymbol, 30).toUpperCase();
+    if (!/^[A-Z0-9_]{3,30}$/.test(tonMarketSymbol)) return { error: 'بازار فعال TON/IRT را از فهرست بازارها انتخاب کن.' };
+    tonCostPerUnit = Number(body.tonCostPerUnit);
+    if (!Number.isFinite(tonCostPerUnit) || tonCostPerUnit <= 0 || tonCostPerUnit > 1_000_000_000 || Number(tonCostPerUnit.toFixed(8)) !== tonCostPerUnit)
+      return { error: 'هزینه TON هر واحد باید بیشتر از صفر و با دقت حداکثر ۸ رقم اعشار باشد.' };
+    profitTomanPerUnit = Number(body.profitTomanPerUnit);
+    if (!Number.isSafeInteger(profitTomanPerUnit) || profitTomanPerUnit < 0 || profitTomanPerUnit > 1_000_000_000_000)
+      return { error: 'سود هر واحد باید عدد صحیحی بین صفر تا ۱٬۰۰۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان باشد.' };
   }
   return { product: {
     id, category, name, description, unit, priceMode, priceToman, minQuantity, maxQuantity, quantityStep,
     enabled: body.enabled !== false,
     marketSymbol,
     markupBps,
+    tonMarketSymbol,
+    tonCostPerUnit,
+    profitTomanPerUnit,
     networks: networkResult.networks,
   } };
 }
@@ -450,6 +466,29 @@ async function getTabdealTradePrice(product) {
   tabdealPriceCache.set(symbol, result);
   return result;
 }
+async function getProductTabdealTrade(product) {
+  return product.priceMode === 'telegram-ton'
+    ? getTabdealTradePrice({ unit: 'TON', marketSymbol: product.tonMarketSymbol })
+    : getTabdealTradePrice(product);
+}
+function calculateTelegramTonUnitPrice(product, trade) {
+  const tonCostScaled = parseScaledDecimal(product.tonCostPerUnit);
+  if (!tonCostScaled || tonCostScaled <= 0n || !trade?.priceScaled) return null;
+  try {
+    const convertedCostScaled = (trade.priceScaled * tonCostScaled + DECIMAL_SCALE / 2n) / DECIMAL_SCALE;
+    const totalScaled = convertedCostScaled + BigInt(product.profitTomanPerUnit) * DECIMAL_SCALE;
+    const totalToman = roundScaledToInteger(totalScaled);
+    return totalToman >= 1n && totalToman <= 1_000_000_000_000n ? totalToman : null;
+  } catch { return null; }
+}
+function calculateTelegramTonAmounts(product, quantity, trade) {
+  const unitPriceToman = calculateTelegramTonUnitPrice(product, trade);
+  const quantityScaled = parseScaledDecimal(quantity);
+  if (!unitPriceToman || !quantityScaled || quantityScaled <= 0n) return null;
+  const totalToman = (unitPriceToman * quantityScaled + DECIMAL_SCALE / 2n) / DECIMAL_SCALE;
+  if (totalToman < 1n || totalToman > 1_000_000_000_000n) return null;
+  return { sellUnitRateToman: String(unitPriceToman), subtotalToman: Number(totalToman), totalToman: Number(totalToman) };
+}
 function calculateLiveAmounts(product, quantity, trade, network) {
   const quantityScaled = parseScaledDecimal(quantity);
   if (!quantityScaled || quantityScaled <= 0n || !trade?.priceScaled) return null;
@@ -493,6 +532,7 @@ function issueCustomerQuote(product, quantity, network, trade) {
     ...amounts,
     token,
     productId: product.id,
+    priceMode: product.priceMode,
     marketSymbol: product.marketSymbol,
     markupBps: product.markupBps,
     quantity,
@@ -503,21 +543,54 @@ function issueCustomerQuote(product, quantity, network, trade) {
   customerQuotes.set(token, quote);
   return quote;
 }
+function issueTelegramTonQuote(product, quantity, trade) {
+  purgeExpiredQuotes();
+  if (customerQuotes.size >= MAX_CUSTOMER_QUOTES) throw tabdealUnavailable();
+  const amounts = calculateTelegramTonAmounts(product, quantity, trade);
+  if (!amounts) {
+    const error = new Error('مبلغ محاسبه‌شده خارج از بازه مجاز است؛ مقدار یا تنظیمات محصول را بررسی کن.');
+    error.status = 400;
+    throw error;
+  }
+  const token = crypto.randomBytes(32).toString('base64url');
+  const issuedAt = Date.now();
+  const quote = {
+    ...amounts,
+    token,
+    productId: product.id,
+    priceMode: product.priceMode,
+    tonMarketSymbol: product.tonMarketSymbol,
+    tonMarketPriceToman: trade.price,
+    tonCostPerUnit: product.tonCostPerUnit,
+    profitTomanPerUnit: product.profitTomanPerUnit,
+    quantity,
+    lastTradeAt: trade.time,
+    issuedAt,
+    expiresAt: issuedAt + CUSTOMER_QUOTE_TTL_MS,
+    used: false,
+  };
+  customerQuotes.set(token, quote);
+  return quote;
+}
 function customerQuoteResponse(quote, product) {
-  return {
+  const response = {
     quoteToken: quote.token,
     productId: product.id,
     quantity: quote.quantity,
     unit: product.unit,
-    sellUnitRateToman: quote.sellUnitRateToman,
-    subtotalToman: quote.subtotalToman,
-    networkId: quote.networkId,
-    networkName: quote.networkName,
-    networkFeeToman: quote.networkFeeToman,
     totalToman: quote.totalToman,
-    lastTradeAt: quote.lastTradeAt,
+    lastTradeAt: new Date(quote.lastTradeAt).toISOString(),
     expiresAt: new Date(quote.expiresAt).toISOString(),
   };
+  if (product.priceMode === 'telegram-ton') return response;
+  response.sellUnitRateToman = quote.sellUnitRateToman;
+  response.subtotalToman = quote.subtotalToman;
+  if (quote.networkId) {
+    response.networkId = quote.networkId;
+    response.networkName = quote.networkName;
+    response.networkFeeToman = quote.networkFeeToman;
+  }
+  return response;
 }
 
 const server = http.createServer(async (req, res) => {
@@ -534,10 +607,16 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && pathname === '/api/prices') {
       if (rateLimited(`prices:${clientIp(req)}`, 120, 15 * 60 * 1000)) return sendJson(res, 429, { error: 'تعداد درخواست‌های نرخ زیاد است؛ کمی بعد دوباره تلاش کن.' });
       if (!settings.tabdealEnabled) return sendJson(res, 200, { prices: [] });
-      const liveProducts = products.filter((product) => product.enabled && product.priceMode === 'tabdeal');
+      const liveProducts = products.filter((product) => product.enabled && ['tabdeal', 'telegram-ton'].includes(product.priceMode));
       const prices = await Promise.all(liveProducts.map(async (product) => {
         try {
-          const trade = await getTabdealTradePrice(product);
+          const trade = await getProductTabdealTrade(product);
+          if (product.priceMode === 'telegram-ton') {
+            const unitPrice = calculateTelegramTonUnitPrice(product, trade);
+            return unitPrice
+              ? { productId: product.id, available: true, sellUnitRateToman: String(unitPrice), lastTradeAt: new Date(trade.time).toISOString() }
+              : { productId: product.id, available: false };
+          }
           const unitRate = roundPercent(trade.priceScaled, product.markupBps);
           if (unitRate > 1_000_000_000_000n * DECIMAL_SCALE) return { productId: product.id, available: false };
           return { productId: product.id, available: true, sellUnitRateToman: scaledDecimalString(unitRate), lastTradeAt: new Date(trade.time).toISOString() };
@@ -550,13 +629,17 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && pathname === '/api/quotes') {
       if (rateLimited(`quote:${clientIp(req)}`, 120, 15 * 60 * 1000)) return sendJson(res, 429, { error: 'تعداد درخواست‌های قیمت زیاد است؛ کمی بعد دوباره تلاش کن.' });
       const product = productById(url.searchParams.get('productId'));
-      if (!product || !product.enabled || product.priceMode !== 'tabdeal') return sendJson(res, 404, { error: 'برای این محصول نرخ زنده فعال نیست.' });
+      if (!product || !product.enabled || !['tabdeal', 'telegram-ton'].includes(product.priceMode)) return sendJson(res, 404, { error: 'برای این محصول نرخ زنده فعال نیست.' });
       if (!settings.tabdealEnabled) return sendJson(res, 503, { error: 'دریافت نرخ زنده در حال حاضر توسط مدیریت غیرفعال است.' });
       const quantity = quantityForProduct(product, url.searchParams.get('quantity'));
       if (quantity === null) return sendJson(res, 400, { error: 'مقدار واردشده با بازه مجاز محصول سازگار نیست.' });
+      const trade = await getProductTabdealTrade(product);
+      if (product.priceMode === 'telegram-ton') {
+        const quote = issueTelegramTonQuote(product, quantity, trade);
+        return sendJson(res, 200, customerQuoteResponse(quote, product));
+      }
       const network = (Array.isArray(product.networks) ? product.networks : []).find((item) => item.id === url.searchParams.get('networkId'));
       if (!network) return sendJson(res, 400, { error: 'شبکه انتقال معتبر نیست؛ فهرست را تازه کن.' });
-      const trade = await getTabdealTradePrice(product);
       const quote = issueCustomerQuote(product, quantity, network, trade);
       return sendJson(res, 200, customerQuoteResponse(quote, product));
     }
@@ -571,28 +654,47 @@ const server = http.createServer(async (req, res) => {
       const contact = cleanContact(body.contact);
       if (!contact) return sendJson(res, 400, { error: 'راه ارتباطی معتبر وارد کن.' });
       const destination = cleanDestination(body.destination);
-      if (!destination) return sendJson(res, 400, { error: 'جزئیات لازم برای تحویل را وارد کن.' });
+      if (!destination) return sendJson(res, 400, { error: product.category === 'crypto' ? 'آدرس کیف پول را وارد کن.' : 'جزئیات لازم برای تحویل را وارد کن.' });
+      if (body.memo !== undefined && typeof body.memo !== 'string') return sendJson(res, 400, { error: 'مقدار Memo/Tag معتبر نیست.' });
+      if (body.memoNotRequired !== undefined && typeof body.memoNotRequired !== 'boolean') return sendJson(res, 400, { error: 'وضعیت Memo/Tag معتبر نیست.' });
+      const memo = product.category === 'crypto' ? cleanText(body.memo, 128) : '';
+      const memoNotRequired = product.category === 'crypto'
+        ? (typeof body.memoNotRequired === 'boolean' ? body.memoNotRequired : !memo)
+        : false;
+      if (product.category === 'crypto' && memoNotRequired && memo) return sendJson(res, 400, { error: 'اگر آدرس Memo/Tag ندارد، فیلد آن را خالی بگذار.' });
+      if (product.category === 'crypto' && !memoNotRequired && !memo) return sendJson(res, 400, { error: 'Memo/Tag شبکه را وارد کن یا گزینهٔ نداشتن Memo/Tag را انتخاب کن.' });
       let liveQuote = null;
       let liveQuoteRequestHash = '';
-      if (product.priceMode === 'tabdeal') {
+      const usesLiveQuote = ['tabdeal', 'telegram-ton'].includes(product.priceMode);
+      if (usesLiveQuote) {
         const quoteToken = cleanText(body.quoteToken, 80);
         liveQuote = customerQuotes.get(quoteToken);
+        const requestNetworkId = product.priceMode === 'tabdeal' ? body.networkId : '';
+        const requestHash = sha256(JSON.stringify({
+          productId: product.id, quantity, networkId: requestNetworkId, contact, destination, memo, memoNotRequired,
+        }));
         if (liveQuote?.used && liveQuote.orderResponse) {
-          liveQuoteRequestHash = sha256(JSON.stringify({ productId:product.id, quantity, networkId:body.networkId, contact, destination }));
-          if (secureEqualText(liveQuote.requestHash, liveQuoteRequestHash)) return sendJson(res, 200, liveQuote.orderResponse);
+          if (secureEqualText(liveQuote.requestHash, requestHash)) return sendJson(res, 200, liveQuote.orderResponse);
           return sendJson(res, 409, { error: 'این پیش‌فاکتور قبلاً برای درخواست دیگری استفاده شده است؛ پیش‌فاکتور تازه بگیر.' });
         }
+        const changedProductPrice = product.priceMode === 'tabdeal'
+          ? liveQuote?.marketSymbol !== product.marketSymbol || liveQuote?.markupBps !== product.markupBps
+          : liveQuote?.tonMarketSymbol !== product.tonMarketSymbol
+            || liveQuote?.tonCostPerUnit !== product.tonCostPerUnit
+            || liveQuote?.profitTomanPerUnit !== product.profitTomanPerUnit;
         if (!settings.tabdealEnabled || !liveQuote || liveQuote.expiresAt <= Date.now()
-          || liveQuote.productId !== product.id || liveQuote.quantity !== quantity
-          || liveQuote.marketSymbol !== product.marketSymbol || liveQuote.markupBps !== product.markupBps
-          || body.networkId !== liveQuote.networkId) {
+          || liveQuote.productId !== product.id || liveQuote.priceMode !== product.priceMode
+          || liveQuote.quantity !== quantity || changedProductPrice
+          || (product.priceMode === 'tabdeal' && body.networkId !== liveQuote.networkId)) {
           if (quoteToken) customerQuotes.delete(quoteToken);
           return sendJson(res, 409, { error: 'پیش‌فاکتور نرخ زنده منقضی یا تغییر کرده است؛ نرخ را دوباره دریافت کن.' });
         }
-        const currentNetwork = (Array.isArray(product.networks) ? product.networks : []).find((item) => item.id === liveQuote.networkId);
-        if (!currentNetwork || currentNetwork.name !== liveQuote.networkName || currentNetwork.feeToman !== liveQuote.networkFeeToman)
-          return sendJson(res, 409, { error: 'تنظیم شبکه یا کارمزد تغییر کرده است؛ پیش‌فاکتور تازه بگیر.' });
-        liveQuoteRequestHash = sha256(JSON.stringify({ productId:product.id, quantity, networkId:body.networkId, contact, destination }));
+        if (product.priceMode === 'tabdeal') {
+          const currentNetwork = (Array.isArray(product.networks) ? product.networks : []).find((item) => item.id === liveQuote.networkId);
+          if (!currentNetwork || currentNetwork.name !== liveQuote.networkName || currentNetwork.feeToman !== liveQuote.networkFeeToman)
+            return sendJson(res, 409, { error: 'تنظیم شبکه یا کارمزد تغییر کرده است؛ پیش‌فاکتور تازه بگیر.' });
+        }
+        liveQuoteRequestHash = requestHash;
       }
       const trackingSecret = crypto.randomBytes(18).toString('base64url');
       const totalToman = product.priceMode === 'fixed' ? Math.round(product.priceToman * quantity) : liveQuote?.totalToman ?? null;
@@ -613,6 +715,10 @@ const server = http.createServer(async (req, res) => {
         subtotalToman: liveQuote?.subtotalToman ?? null,
         marketSymbol: liveQuote?.marketSymbol ?? null,
         markupBps: liveQuote?.markupBps ?? null,
+        tonMarketSymbol: liveQuote?.tonMarketSymbol ?? null,
+        tonMarketPriceToman: liveQuote?.tonMarketPriceToman ?? null,
+        tonCostPerUnit: liveQuote?.tonCostPerUnit ?? null,
+        profitTomanPerUnit: liveQuote?.profitTomanPerUnit ?? null,
         networkId: liveQuote?.networkId ?? null,
         networkName: liveQuote?.networkName ?? '',
         networkFeeToman: liveQuote?.networkFeeToman ?? null,
@@ -620,6 +726,8 @@ const server = http.createServer(async (req, res) => {
         totalToman,
         contact,
         destination,
+        memo,
+        memoNotRequired,
         status: 'pending_quote',
         adminMessage: '',
         trackingSecretHash: sha256(trackingSecret),
@@ -635,7 +743,7 @@ const server = http.createServer(async (req, res) => {
         quantity: order.quantity,
         unit: order.unit,
         totalToman: order.totalToman,
-        ...(liveQuote ? {
+        ...(liveQuote?.networkName ? {
           sellUnitRateToman: liveQuote.sellUnitRateToman,
           subtotalToman: liveQuote.subtotalToman,
           networkName: liveQuote.networkName,
@@ -733,6 +841,12 @@ const server = http.createServer(async (req, res) => {
           const market = markets.find((item) => String(item.symbol || '').toUpperCase() === parsed.product.marketSymbol);
           if (!validateTabdealMarket(market, parsed.product)) return sendJson(res, 400, { error: 'بازار انتخابی در فهرست بازارهای فعال IRT این ارز نیست.' });
           parsed.product.marketSymbol = market.symbol;
+        } else if (parsed.product.priceMode === 'telegram-ton') {
+          const markets = await getTabdealMarkets();
+          const market = markets.find((item) => String(item.symbol || '').toUpperCase() === parsed.product.tonMarketSymbol
+            || String(item.tabdealSymbol || '').toUpperCase() === parsed.product.tonMarketSymbol);
+          if (!validateTabdealMarket(market, { unit: 'TON' })) return sendJson(res, 400, { error: 'بازار انتخابی TON/IRT در فهرست رسمی بازارهای فعال نیست.' });
+          parsed.product.tonMarketSymbol = market.symbol;
         }
         products.push(parsed.product);
         saveProducts();
@@ -757,6 +871,12 @@ const server = http.createServer(async (req, res) => {
             const market = markets.find((item) => String(item.symbol || '').toUpperCase() === parsed.product.marketSymbol);
             if (!validateTabdealMarket(market, parsed.product)) return sendJson(res, 400, { error: 'بازار انتخابی در فهرست بازارهای فعال IRT این ارز نیست.' });
             parsed.product.marketSymbol = market.symbol;
+          } else if (parsed.product.priceMode === 'telegram-ton') {
+            const markets = await getTabdealMarkets();
+            const market = markets.find((item) => String(item.symbol || '').toUpperCase() === parsed.product.tonMarketSymbol
+              || String(item.tabdealSymbol || '').toUpperCase() === parsed.product.tonMarketSymbol);
+            if (!validateTabdealMarket(market, { unit: 'TON' })) return sendJson(res, 400, { error: 'بازار انتخابی TON/IRT در فهرست رسمی بازارهای فعال نیست.' });
+            parsed.product.tonMarketSymbol = market.symbol;
           }
           products[index] = parsed.product;
         }
