@@ -43,7 +43,7 @@
 #mm-close{width:42px;height:42px;border-radius:50%;border:1px solid var(--glass-brd);font-size:17px;color:var(--ink-dim)}
 .mm-foot{text-align:center;color:var(--ink-faint);font-size:12px;line-height:1.8}
 
-.order-modal-card{width:min(540px,100%);max-height:min(92dvh,860px);padding:30px 28px 26px;overflow-y:auto}
+.order-modal-card{width:min(540px,100%);max-height:min(92dvh,860px);min-height:0;padding:30px 28px 26px;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch}
 .order-modal-title{text-align:center;font-size:24px;font-weight:900;margin-bottom:5px}
 .order-product-label{text-align:center;color:var(--gold);font-size:14px;font-weight:700;margin-bottom:18px}
 .order-modal-card .field label{display:block;font-size:13.5px;font-weight:700;margin-bottom:7px;color:var(--ink-dim)}
