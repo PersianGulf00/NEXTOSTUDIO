@@ -31,6 +31,7 @@
         <li><a href="#track">پیگیری</a></li>
         <li><a href="#faq">سوالات متداول</a></li>
       </ul>
+      <button id="wallet-open-nav" type="button" class="btn btn-small btn-ghost" data-wallet-open>کیف پول</button>
       <a href="#catalog" class="btn btn-small btn-primary nav-cta"><span class="btn-label">شروع سفارش</span><span class="btn-arrow" aria-hidden="true">↙</span></a>
       <button id="menu-btn" type="button" aria-label="باز کردن منو" aria-expanded="false" aria-controls="mobile-menu">
         <span></span><span></span>
@@ -48,6 +49,7 @@
         <a class="mm-item" href="#catalog"><span class="mm-ico">✦</span><span>مشاهده محصولات</span><span class="mm-chev">‹</span></a>
         <a class="mm-item" href="#how-it-works"><span class="mm-ico">↗</span><span>مراحل سفارش</span><span class="mm-chev">‹</span></a>
         <a class="mm-item" href="#track"><span class="mm-ico">⌕</span><span>پیگیری سفارش</span><span class="mm-chev">‹</span></a>
+        <button class="mm-item" type="button" data-wallet-open><span class="mm-ico">◈</span><span>کیف پول</span><span class="mm-chev">‹</span></button>
         <a class="mm-item" href="#faq"><span class="mm-ico">?</span><span>سوالات متداول</span><span class="mm-chev">‹</span></a>
       </nav>
       <p class="mm-foot">برای حفظ امنیت، عبارت بازیابی و کلید خصوصی را هیچ‌وقت ارسال نکنید.</p>
@@ -113,7 +115,7 @@
         </div>
         <p id="payment-instructions" class="payment-notice" hidden></p>
         <p id="catalog-status" class="form-status" role="status" aria-live="polite"></p>
-        <p class="catalog-note">یادآوری: COINVEXI در این نسخه درخواست سفارش می‌گیرد؛ نرخ و شبکه رمزارز و جزئیات پرداخت باید توسط مدیریت تأیید شوند. هرگز عبارت بازیابی یا کلید خصوصی کیف پول را وارد نکنید.</p>
+        <p class="catalog-note">یادآوری: مبلغ سفارش پس از تأیید مدیریت آمادهٔ پرداخت با کیف پول یا کارت‌به‌کارت می‌شود. شارژ کارت‌به‌کارت و دریافت TON فقط پس از بررسی دستی مدیر به کیف پول افزوده می‌شود؛ هرگز عبارت بازیابی یا کلید خصوصی کیف پول را وارد نکنید.</p>
       </div>
       <div class="orb orb-a" aria-hidden="true"></div>
     </section>
@@ -122,10 +124,10 @@
       <div class="container">
         <p class="section-label"><span>۰۲</span> — روند سفارش</p>
         <h2 class="section-title">شفاف از درخواست<br /><em>تا تحویل</em></h2>
-        <p class="section-sub">برای رمزارزها نرخ بازار و شبکه انتقال تغییرپذیر است؛ در این نسخه هیچ مبلغی از روی نرخ فرضی محاسبه یا دریافت نمی‌شود.</p>
+        <p class="section-sub">برای خرید رمزارز، نرخ بازار و شبکه پیش از پرداخت با شما تأیید می‌شود. فروش TON به فروشگاه بر اساس نرخ فعال Tabdeal محاسبه و در لحظهٔ ثبت درخواست قفل می‌شود؛ اعتبار تومانی فقط پس از بررسی دستی دریافت روی شبکهٔ TON افزوده خواهد شد.</p>
         <div class="process-list">
           <article class="process-step"><span class="step-num">۰۱</span><div><h3>محصول و مقدار را انتخاب کن</h3><p>نوع سرویس تلگرام یا رمزارز، مقدار و اطلاعات عمومی لازم برای تحویل را بنویس.</p></div><span class="step-time">کمتر از یک دقیقه</span></article>
-          <article class="process-step"><span class="step-num">۰۲</span><div><h3>درخواستت بررسی می‌شود</h3><p>تیم پشتیبانی موجودی، شبکه و مبلغ نهایی را از راه ارتباطی ثبت‌شده تأیید می‌کند. قبل از این تأیید، وجهی واریز نکن.</p></div><span class="step-time">با هماهنگی</span></article>
+          <article class="process-step"><span class="step-num">۰۲</span><div><h3>مبلغ را تأیید و پرداخت کن</h3><p>پس از اعلام مبلغ، از حساب مشتری بین کیف پول و کارت‌به‌کارت انتخاب کن؛ چهار رقم آخر کارت به‌تنهایی تأیید پرداخت نیست. فروش TON نیز فقط پس از بررسی دستی مدیر اعتبار می‌گیرد.</p></div><span class="step-time">پس از بررسی</span></article>
           <article class="process-step"><span class="step-num">۰۳</span><div><h3>وضعیت را با کد امن پیگیری کن</h3><p>کد سفارش و رمز پیگیری را نزد خودت نگه دار؛ این دو مورد برای مشاهده وضعیت سفارش لازم هستند.</p></div><span class="step-time">همیشه در دسترس</span></article>
         </div>
       </div>
@@ -218,8 +220,76 @@
         <div class="track-code-row"><span id="order-success-code" class="track-code" dir="ltr"></span><button type="button" class="btn btn-ghost btn-small" id="copy-order-code">کپی کد</button></div>
         <div class="track-code-row"><span id="order-success-secret" class="track-secret" dir="ltr"></span><button type="button" class="btn btn-ghost btn-small" id="copy-order-secret">کپی رمز</button></div>
         <p class="security-callout">این کد و رمز را نزد خودت نگه دار. برای امنیت، رمز پیگیری دوباره نمایش داده نمی‌شود.</p>
-        <div class="order-success-actions"><button type="button" class="btn btn-ghost" id="order-track-now">پیگیری همین سفارش</button><button type="button" class="btn btn-primary" data-order-close>بستن</button></div>
+        <div class="order-success-actions"><button type="button" class="btn btn-ghost" id="order-track-now">پیگیری سفارش و پرداخت</button><button type="button" class="btn btn-primary" data-order-close>بستن</button></div>
       </div>
+    </div>
+  </div>
+
+  <div id="wallet-modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="wallet-title">
+    <div class="modal-backdrop" data-wallet-close></div>
+    <div class="modal-card order-modal-card wallet-modal-card" data-lenis-prevent>
+      <button type="button" class="modal-x" data-wallet-close aria-label="بستن">✕</button>
+      <p class="modal-logo">COINVEXI<span>®</span></p>
+      <h2 id="wallet-title" class="order-modal-title">کیف پول مشتری</h2>
+      <div id="wallet-auth-view">
+        <p class="order-product-description">برای نگهداری امن موجودی، با حساب نام کاربری و رمز عبور وارد شو.</p>
+        <div class="wallet-auth-tabs"><button class="filter-btn is-active" type="button" data-wallet-mode="login">ورود</button><button class="filter-btn" type="button" data-wallet-mode="register">ساخت حساب</button></div>
+        <form id="wallet-login-form" novalidate>
+          <div class="field"><label for="wallet-login-username">نام کاربری</label><input id="wallet-login-username" maxlength="32" autocomplete="username" required /></div>
+          <div class="field"><label for="wallet-login-password">رمز عبور</label><input id="wallet-login-password" type="password" maxlength="128" autocomplete="current-password" required /></div>
+          <button class="btn btn-primary btn-big" type="submit">ورود به کیف پول</button>
+        </form>
+        <form id="wallet-register-form" hidden novalidate>
+          <div class="field"><label for="wallet-register-username">نام کاربری</label><input id="wallet-register-username" minlength="4" maxlength="32" autocomplete="username" required /><small>۴ تا ۳۲ نویسه: حرف انگلیسی، عدد، نقطه، زیرخط یا خط تیره.</small></div>
+          <div class="field"><label for="wallet-register-password">رمز عبور</label><input id="wallet-register-password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required /><small>حداقل ۱۲ نویسه؛ رمز فراموش‌شده در این نسخه قابل بازیابی نیست.</small></div>
+          <button class="btn btn-primary btn-big" type="submit">ساخت حساب کیف پول</button>
+        </form>
+      </div>
+      <div id="wallet-dashboard" hidden>
+        <div class="wallet-balance-card">
+          <div><small>حساب</small><b id="wallet-username"></b></div>
+          <div><small>موجودی کل</small><b><span id="wallet-balance"></span> تومان</b></div>
+          <div><small>موجودی قابل استفاده</small><b><span id="wallet-available"></span> تومان</b></div>
+          <button type="button" class="btn btn-ghost btn-small" id="wallet-logout">خروج</button>
+        </div>
+        <div id="wallet-order-payment-info" class="wallet-action-card" hidden></div>
+        <div class="wallet-action-grid">
+          <section class="wallet-action-card">
+            <h3>شارژ با کارت‌به‌کارت</h3>
+            <p>مبلغ را به کارت زیر واریز کن و فقط چهار رقم پایانی کارت مبدأ را ثبت کن. این چهار رقم فقط برای تطبیق است؛ اعتبار بعد از تأیید واقعی واریز توسط مدیر افزوده می‌شود.</p>
+            <div class="wallet-card-destination"><span>شماره کارت مقصد</span><b id="wallet-payment-card-number" dir="ltr"></b><span>به نام</span><b id="wallet-payment-card-holder"></b><button type="button" class="btn btn-ghost btn-small" id="wallet-copy-payment-card">کپی شماره کارت</button></div>
+            <form id="wallet-topup-form" novalidate>
+              <div class="field"><label for="wallet-topup-amount">مبلغ شارژ (تومان)</label><input id="wallet-topup-amount" type="number" min="1" max="1000000000000" step="1" required /></div>
+              <div class="field"><label for="wallet-topup-last4">چهار رقم پایانی کارت مبدأ</label><input id="wallet-topup-last4" type="text" inputmode="numeric" maxlength="4" autocomplete="off" required /></div>
+              <button class="btn btn-primary" type="submit">ثبت درخواست شارژ</button>
+            </form>
+          </section>
+          <section class="wallet-action-card">
+            <h3>برداشت به کارت</h3>
+            <p>درخواست برای بررسی مدیر ثبت می‌شود؛ موجودی فقط پس از انتقال بانکی دستی کسر می‌شود، اما مبلغ در انتظار برداشت برای خرج‌کردن دوباره رزرو خواهد بود.</p>
+            <form id="wallet-withdrawal-form" novalidate>
+              <div class="field"><label for="wallet-withdrawal-amount">مبلغ برداشت (تومان)</label><input id="wallet-withdrawal-amount" type="number" min="1" max="1000000000000" step="1" required /></div>
+              <div class="field"><label for="wallet-withdrawal-card">شماره کارت ۱۶ رقمی مقصد</label><input id="wallet-withdrawal-card" type="text" inputmode="numeric" maxlength="19" autocomplete="off" required /></div>
+              <div class="field"><label for="wallet-withdrawal-holder">نام صاحب کارت</label><input id="wallet-withdrawal-holder" type="text" maxlength="80" autocomplete="name" required /></div>
+              <button class="btn btn-primary" type="submit">ثبت درخواست برداشت</button>
+            </form>
+          </section>
+          <section class="wallet-action-card wallet-action-card--wide">
+            <h3>فروش گرام (تون سابق) · TON بومی</h3>
+            <p>نرخ از بازار فعال TON/IRT در Tabdeal گرفته و هنگام ثبت درخواست برای همیشه قفل می‌شود. پس از انتقال به نشانی نمایش‌داده‌شده، شناسه تراکنش را ثبت کن؛ اعتبار پس از بررسی دستی مدیر به کیف پول افزوده می‌شود.</p>
+            <form id="wallet-ton-sale-form" novalidate>
+              <div class="field"><label for="wallet-ton-sale-quantity">مقدار TON برای فروش</label><input id="wallet-ton-sale-quantity" type="number" min="0.01" max="100000" step="0.01" required /></div>
+              <button class="btn btn-primary" type="submit">ثبت درخواست فروش TON</button>
+            </form>
+            <div id="wallet-ton-sale-created" class="wallet-sale-created" hidden></div>
+          </section>
+        </div>
+        <section class="wallet-request-section"><h3>سفارش‌های حساب</h3><div id="wallet-orders-list" class="wallet-request-list"></div></section>
+        <section class="wallet-request-section"><h3>درخواست‌های فروش TON</h3><div id="wallet-ton-sales-list" class="wallet-request-list"></div></section>
+        <section class="wallet-request-section"><h3>شارژها و برداشت‌ها</h3><div id="wallet-fiat-requests-list" class="wallet-request-list"></div></section>
+        <section class="wallet-request-section"><h3>گردش کیف پول</h3><div id="wallet-ledger-list" class="wallet-request-list"></div></section>
+      </div>
+      <p id="wallet-modal-status" class="form-status" role="status" aria-live="polite"></p>
     </div>
   </div>
 

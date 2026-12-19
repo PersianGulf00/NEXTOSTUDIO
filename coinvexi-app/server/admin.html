@@ -42,6 +42,7 @@
       <header class="topbar"><div><p class="brand">COINVEXI<span>®</span></p><a class="site-link" id="site-link" href="/" target="_blank" rel="noopener">مشاهده فروشگاه ↗</a></div><button class="btn secondary" id="logout">خروج امن</button></header>
       <nav class="tabs" aria-label="بخش‌های پنل">
         <button class="tab on" type="button" data-tab="orders">سفارش‌ها</button>
+        <button class="tab" type="button" data-tab="wallets">کیف پول و پرداخت‌ها</button>
         <button class="tab" type="button" data-tab="products">محصولات</button>
         <button class="tab" type="button" data-tab="settings">تنظیمات</button>
       </nav>
@@ -52,6 +53,14 @@
         <div class="toolbar"><input id="order-search" type="search" placeholder="جست‌وجو با کد، محصول یا راه ارتباطی" /><select id="order-filter"><option value="all">همه وضعیت‌ها</option><option value="pending_quote">در انتظار بررسی</option><option value="quoted">قیمت اعلام شد</option><option value="payment_pending">در انتظار پرداخت</option><option value="paid">پرداخت تأیید شد</option><option value="completed">تکمیل شده</option><option value="cancelled">لغو شده</option></select><button class="btn secondary" id="refresh-orders" type="button">به‌روزرسانی</button></div>
         <p class="msg" id="orders-msg" role="status"></p>
         <div id="orders-list" class="order-list"><p class="empty">در حال بارگذاری…</p></div>
+      </section>
+
+      <section id="wallets-view" class="panel view" hidden>
+        <div class="toolbar"><div><h2 style="margin:0">درخواست‌های مالی مشتریان</h2><p class="hint">شارژ فقط پس از تطبیق واقعی واریز تأیید می‌شود؛ چهار رقم آخر به‌تنهایی رسید پرداخت نیست. برداشت‌ها با انتقال دستی انجام می‌شوند.</p></div><button class="btn secondary" id="refresh-wallet-requests" type="button">به‌روزرسانی</button></div>
+        <p class="msg" id="wallet-requests-msg" role="status"></p>
+        <h3>شارژ کیف پول</h3><div id="wallet-topups-list" class="order-list"><p class="empty">در حال بارگذاری…</p></div>
+        <h3>برداشت به کارت مشتری</h3><div id="wallet-withdrawals-list" class="order-list"><p class="empty">در حال بارگذاری…</p></div>
+        <h3>فروش TON (گرام سابق)</h3><div id="wallet-ton-sales-list" class="order-list"><p class="empty">در حال بارگذاری…</p></div>
       </section>
 
       <section id="products-view" class="panel view" hidden>
@@ -65,7 +74,7 @@
               <div class="field"><label for="product-category">دسته</label><select id="product-category"><option value="telegram">خدمات تلگرام</option><option value="crypto">ارز دیجیتال</option></select></div>
               <div class="field"><label for="product-name">نام محصول</label><input id="product-name" maxlength="100" required /></div>
               <div class="field"><label for="product-unit">واحد / نماد ارز</label><div class="asset-picker"><input id="product-unit" list="tabdeal-asset-options" maxlength="20" autocomplete="off" placeholder="مثلاً USDT یا سفارش" required /><button class="btn secondary" id="search-tabdeal-assets" type="button">جست‌وجوی ارزها</button></div><datalist id="tabdeal-asset-options"></datalist><small class="asset-status" id="tabdeal-asset-status">برای نمادهای بازار Tabdeal دکمهٔ جست‌وجوی ارزها را بزن.</small></div>
-              <div class="field"><label for="product-price-mode">مدل قیمت</label><select id="product-price-mode"><option value="quote">استعلامی</option><option value="fixed">قیمت فروش ثابت به تومان / واحد</option><option value="tabdeal">نرخ زنده Tabdeal</option><option value="telegram-ton">هزینه TON دستی + سود</option><option value="fragment-ton">قیمت زنده Stars / Premium از Fragment</option></select></div>
+              <div class="field"><label for="product-price-mode">مدل قیمت</label><select id="product-price-mode"><option value="quote">استعلامی</option><option value="fixed">قیمت فروش ثابت به تومان / واحد</option><option value="tabdeal">نرخ زنده Tabdeal</option><option value="telegram-ton">هزینه TON دستی + سود</option><option value="fragment-ton">قیمت زنده Stars / Premium از Fragment</option><option value="ton-sell">فروش TON بر اساس نرخ بازار</option></select></div>
             </div>
             <div class="field" id="fixed-price-wrap" hidden><label for="product-price">قیمت فروش هر واحد (تومان)</label><input id="product-price" type="number" min="1" step="1" /></div>
             <div id="telegram-ton-price-wrap" class="tabdeal-config" hidden>
@@ -74,6 +83,9 @@
               <div class="field" id="telegram-ton-market-wrap"><label for="product-ton-market">بازار فعال TON/IRT</label><div class="form-row"><select id="product-ton-market" required><option value="">بارگذاری بازارهای TON</option></select><button class="btn secondary" id="refresh-ton-markets" type="button">بارگذاری بازار</button></div><div class="market-test-row"><button class="btn secondary" id="test-ton-market" type="button">آزمون نرخ TON</button><span class="market-test-status" id="ton-market-test-status" role="status"></span></div></div>
               <div class="product-grid"><div class="field" id="product-ton-cost-field"><label for="product-ton-cost">هزینه TON برای هر واحد</label><input id="product-ton-cost" type="number" min="0.00000001" max="1000000000" step="0.00000001" placeholder="مثلاً 0.5" required /></div><div class="field"><label id="product-ton-profit-label" for="product-ton-profit">سود هر واحد (تومان)</label><input id="product-ton-profit" type="number" min="0" max="1000000000000" step="1" placeholder="مثلاً 50000" required /></div></div>
               <small id="product-ton-profit-help">مبلغ سود داخلی به ازای هر واحد؛ این اجزا به مشتری نمایش داده نمی‌شود.</small>
+            </div>
+            <div id="ton-sell-price-wrap" class="tabdeal-config" hidden>
+              <div class="warning">این محصول فروش TON بومی در شبکه TON است. نرخ بازار و درصد کسر پرداخت از بخش تنظیمات کنترل می‌شود؛ درخواست مشتری نرخ لحظه ثبت را بدون انقضا ذخیره می‌کند.</div>
             </div>
             <div id="tabdeal-price-wrap" class="tabdeal-config" hidden>
               <div class="warning">اتصال فقط خواندنی است. برای نرخ از بازار عمومی Tabdeal استفاده می‌شود؛ endpointهای فهرست بازار و معاملات با سطح امنیت NONE مستند شده‌اند و API Key/Secret لازم نیست. هیچ کلید یا رمز خصوصی وارد نکن.</div>
@@ -111,6 +123,17 @@
             <label class="checkbox-row"><input id="setting-fragment-enabled" type="checkbox" /> فعال‌سازی قیمت‌های زندهٔ Stars و Premium</label>
             <div class="form-row"><button class="btn secondary" id="test-fragment-prices" type="button">آزمون قیمت و تبدیل به تومان</button><span id="fragment-prices-status" class="product-admin-meta" role="status"></span></div>
           </div>
+          <div class="tabdeal-config">
+            <h3>کارت دریافت وجه فروشگاه</h3>
+            <p class="hint">شماره و نام دارنده برای پرداخت کارت‌به‌کارت و شارژ کیف پول به مشتری نشان داده می‌شود.</p>
+            <div class="field"><label for="setting-payment-card">شماره کارت مقصد</label><input id="setting-payment-card" dir="ltr" inputmode="numeric" maxlength="19" autocomplete="off" required /></div>
+            <div class="field"><label for="setting-payment-card-holder">نام صاحب کارت</label><input id="setting-payment-card-holder" maxlength="80" required /></div>
+          </div>
+          <div class="tabdeal-config">
+            <h3>فروش TON بومی در شبکه TON</h3>
+            <div class="field"><label for="setting-gram-wallet">نشانی کیف پول دریافت TON</label><input id="setting-gram-wallet" dir="ltr" maxlength="160" autocomplete="off" placeholder="نشانی عمومی کیف پول TON" /><small>بدون Seed Phrase یا کلید خصوصی. بدون نشانی معتبر، محصول از فروشگاه پنهان می‌ماند.</small></div>
+            <div class="field"><label for="setting-gram-discount">کسر از نرخ بازار برای پرداخت به مشتری (%)</label><input id="setting-gram-discount" type="number" min="0" max="90" step="0.01" required /><small>از بازار فعال TON/IRT در Tabdeal قیمت‌خوانی می‌شود؛ نرخ خالص هر درخواست هنگام ثبت قفل می‌شود و انقضا ندارد.</small></div>
+          </div>
           <div class="field"><label for="setting-support">نام کاربری پشتیبانی تلگرام</label><input id="setting-support" maxlength="40" placeholder="مثلاً coinvexi_support" /><small>فقط نام کاربری عمومی، بدون @. لینک پشتیبانی به‌صورت خودکار ساخته می‌شود.</small></div>
           <div class="field"><label for="setting-payment">راهنمای پرداخت و هماهنگی</label><textarea id="setting-payment" maxlength="800" rows="4" placeholder="مثلاً: پس از تأیید نرخ و شبکه، جزئیات پرداخت به شما اعلام می‌شود."></textarea><small>این متن برای همه بازدیدکنندگان قابل مشاهده است؛ اطلاعات حساس در آن ننویس.</small></div>
           <button class="btn" type="submit" id="settings-save">ذخیره تنظیمات</button><p class="msg" id="settings-msg" role="status"></p>
@@ -141,7 +164,7 @@
     const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
     const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[char]));
     const faNum = (value, digits = 0) => Number(value || 0).toLocaleString('fa-IR', { maximumFractionDigits: digits });
-    const STATUS = { pending_quote:'در انتظار بررسی', quoted:'قیمت اعلام شد', payment_pending:'در انتظار پرداخت', paid:'پرداخت تأیید شد', completed:'تکمیل شده', cancelled:'لغو شده' };
+    const STATUS = { pending_quote:'در انتظار بررسی', quoted:'قیمت اعلام شد', payment_pending:'در انتظار پرداخت', paid:'پرداخت تأیید شد', completed:'تکمیل شده', cancelled:'رد شد' };
     const STATUS_OPTIONS = Object.entries(STATUS).map(([value,label]) => `<option value="${value}">${label}</option>`).join('');
     async function api(url, options = {}) {
       const response = await fetch(url, { credentials:'same-origin', headers:options.body === undefined ? {} : {'Content-Type':'application/json'}, ...options, body:options.body === undefined ? undefined : JSON.stringify(options.body) });
@@ -185,6 +208,7 @@
       $$('.tab').forEach((item) => item.classList.toggle('on', item === tab));
       $$('.view').forEach((item) => item.hidden = item.id !== `${tab.dataset.tab}-view`);
       if (tab.dataset.tab === 'orders') loadOrders();
+      if (tab.dataset.tab === 'wallets') loadWalletRequests();
       if (tab.dataset.tab === 'products') loadProducts();
       if (tab.dataset.tab === 'settings') loadSettings();
     }));
@@ -199,19 +223,22 @@
         if (!data.orders.length) { list.innerHTML = '<p class="empty">سفارشی در این فیلتر پیدا نشد.</p>'; return; }
         list.innerHTML = data.orders.map((order) => `
           <article class="order-admin-card" data-order-card="${esc(order.code)}">
-            <div class="order-head"><b class="order-code">${esc(order.code)}</b><span class="badge ${order.status === 'completed' ? 'completed' : order.status === 'cancelled' ? 'cancelled' : ''}">${esc(STATUS[order.status] || order.status)}</span><span class="product-admin-meta">${esc(new Date(order.createdAt).toLocaleString('fa-IR',{dateStyle:'medium',timeStyle:'short'}))}</span></div>
-            <div class="order-details">
+            <div class="order-head"><b class="order-code">${esc(order.code)}</b><span class="badge ${order.status === 'completed' ? 'completed' : order.status === 'cancelled' ? 'cancelled' : ''}">${esc(STATUS[order.status] || order.status)}</span><span class="product-admin-meta">${esc(new Date(order.createdAt).toLocaleString('fa-IR',{dateStyle:'medium',timeStyle:'short'}))}</span><button class="small-btn" type="button" data-order-open aria-expanded="false">باز کردن جزئیات</button></div>
+            <div class="order-details" hidden>
               <span>محصول: <b>${esc(order.productName)}</b></span><span>دسته: <b>${order.category === 'crypto' ? 'ارز دیجیتال' : 'خدمات تلگرام'}</b></span>
               <span>مقدار: <b>${esc(faNum(order.quantity,8))} ${esc(order.unit)}</b></span><span>${order.priceMode === 'tabdeal' ? 'نرخ فروش / مبنای مدیریتی' : ['telegram-ton', 'fragment-ton'].includes(order.priceMode) ? 'مبنای محاسبه (مدیریتی)' : 'قیمت فروش'}: <b>${order.priceMode === 'tabdeal' ? `${esc(faNum(order.sellUnitRateToman,8))} / ${esc(faNum(order.baseUnitPriceToman,8))} تومان / واحد` : order.priceMode === 'telegram-ton' ? `${esc(faNum(order.tonCostPerUnit,8))} TON + ${esc(faNum(order.profitTomanPerUnit))} تومان سود / واحد · نرخ TON ${esc(faNum(order.tonMarketPriceToman))} تومان` : order.priceMode === 'fragment-ton' ? `${esc(faNum(order.fragmentBasePrice ?? order.fragmentBasePriceTon,8))} ${esc(order.fragmentBasePriceCurrency || 'TON')} مبنا · نرخ ${esc(faNum(order.fragmentMarketPriceToman ?? order.tonMarketPriceToman))} تومان/${esc(order.fragmentMarketAsset || 'TON')}${(order.fragmentMarketSymbol || order.tonMarketSymbol) ? ` · بازار ${esc(order.fragmentMarketSymbol || order.tonMarketSymbol)}` : ''} · سود ${esc(faNum(order.profitTomanPerUnit))} تومان/واحد` : order.priceToman ? `${esc(faNum(order.priceToman))} تومان / واحد` : 'استعلامی'}</b></span>
               <span>مبلغ فعلی: <b>${order.totalToman !== null && order.totalToman !== undefined ? `${esc(faNum(order.totalToman))} تومان` : 'ثبت نشده'}</b></span><span>راه ارتباطی: <b>${esc(order.contact)}</b></span>
+              <span>حساب مشتری: <b>${esc(order.customerUsername || '—')}</b></span><span>روش پرداخت: <b>${order.paymentMethod === 'wallet' ? 'کیف پول' : order.paymentMethod === 'card' ? `کارت‌به‌کارت · چهار رقم ${esc(order.paymentCardLast4 || '—')}` : 'هنوز انتخاب نشده'}</b></span>
+              ${order.paymentReportedAt ? `<span>زمان اعلام کارت‌به‌کارت: <b>${esc(new Date(order.paymentReportedAt).toLocaleString('fa-IR',{dateStyle:'medium',timeStyle:'short'}))}</b></span>` : ''}
               ${order.networkName ? `<span>شبکه: <b>${esc(order.networkName)}</b> · هزینه شبکه: <b>${esc(faNum(order.networkFeeToman))} تومان</b> · مارک‌آپ: <b>${esc((order.markupBps / 100).toFixed(2))}%</b></span>` : ''}
               <span class="full">${order.category === 'crypto' ? 'آدرس کیف پول' : 'جزئیات تحویل'}:<pre>${esc(order.destination)}</pre></span>
               ${order.category === 'crypto' ? `<span class="full">Memo/Tag: <b>${order.memoNotRequired ? 'این آدرس ممو/تگ ندارد' : esc(order.memo || '—')}</b></span>` : ''}
             </div>
-            <div class="order-controls">
+            <div class="order-controls" hidden>
               <div><label class="product-admin-meta">وضعیت</label><select data-order-status>${STATUS_OPTIONS}</select></div>
               <div><label class="product-admin-meta">مبلغ نهایی (تومان؛ اختیاری)</label><input data-order-price type="number" min="0" step="1" value="${order.totalToman ?? ''}" placeholder="برای استعلام خالی بگذار" /></div>
               <div class="full"><label class="product-admin-meta">پیام برای مشتری</label><textarea data-order-message maxlength="1000" placeholder="مبلغ، شبکه، روش پرداخت یا وضعیت تحویل">${esc(order.adminMessage || '')}</textarea></div>
+              <div class="full" data-refund-wrap ${order.paidAt || ['paid','completed'].includes(order.status) ? '' : 'hidden'}><label class="product-admin-meta">در صورت رد سفارش پرداخت‌شده</label><select data-refund-choice><option value="">یکی را انتخاب کن</option><option value="true">بازگشت مبلغ به کیف پول مشتری</option><option value="false">رد بدون بازپرداخت</option></select></div>
               <button class="btn" type="button" data-order-save="${esc(order.code)}">ذخیره وضعیت و پیام</button>
             </div>
           </article>`).join('');
@@ -226,13 +253,78 @@
     $('#order-filter').addEventListener('change', loadOrders);
     let searchTimer; $('#order-search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer=setTimeout(loadOrders,250); });
     $('#orders-list').addEventListener('click', async (event) => {
+      const openButton = event.target.closest('[data-order-open]');
+      if (openButton) {
+        const card = openButton.closest('[data-order-card]');
+        const open = openButton.getAttribute('aria-expanded') !== 'true';
+        openButton.setAttribute('aria-expanded', String(open));
+        openButton.textContent = open ? 'بستن جزئیات' : 'باز کردن جزئیات';
+        $('.order-details', card).hidden = !open;
+        $('.order-controls', card).hidden = !open;
+        return;
+      }
       const button = event.target.closest('[data-order-save]'); if (!button) return;
       const card = button.closest('[data-order-card]'); button.disabled=true;
       try {
         const rawPrice = $('[data-order-price]',card).value.trim();
-        await api(`/api/admin/orders/${encodeURIComponent(button.dataset.orderSave)}/update`,{method:'POST',body:{status:$('[data-order-status]',card).value,totalToman:rawPrice === '' ? null : Number(rawPrice),adminMessage:$('[data-order-message]',card).value}});
+        const status = $('[data-order-status]',card).value;
+        const body = { status, totalToman:rawPrice === '' ? null : Number(rawPrice), adminMessage:$('[data-order-message]',card).value };
+        const refundChoice = $('[data-refund-choice]',card)?.value;
+        if (status === 'cancelled' && refundChoice !== '') body.refundToWallet = refundChoice === 'true';
+        await api(`/api/admin/orders/${encodeURIComponent(button.dataset.orderSave)}/update`,{method:'POST',body});
         message('#orders-msg','سفارش به‌روزرسانی شد.',true); await loadOrders();
       } catch (error) { message('#orders-msg',error.message); button.disabled=false; }
+    });
+
+    const WALLET_STATUS = { pending:'در انتظار بررسی', approved:'تأیید شد', rejected:'رد شد', paid:'انتقال انجام شد', pending_deposit:'در انتظار واریز TON', deposit_reported:'مشتری واریز را اعلام کرده', confirmed:'دریافت TON تأیید شد' };
+    const requestDate = (value) => value ? new Date(value).toLocaleString('fa-IR',{dateStyle:'medium',timeStyle:'short'}) : '—';
+    async function loadWalletRequests() {
+      for (const id of ['#wallet-topups-list','#wallet-withdrawals-list','#wallet-ton-sales-list']) $(id).innerHTML = '<p class="empty">در حال دریافت…</p>';
+      try {
+        const data = await api('/api/admin/wallet/requests');
+        const topups = data.topups || [];
+        const withdrawals = data.withdrawals || [];
+        const tonSales = data.tonSales || [];
+        $('#wallet-topups-list').innerHTML = topups.length ? topups.map((item) => `
+          <article class="order-admin-card" data-wallet-request data-wallet-type="topups" data-wallet-id="${esc(item.id)}">
+            <div class="order-head"><b class="order-code">${esc(item.id)}</b><span class="badge">${esc(WALLET_STATUS[item.status] || item.status)}</span><span class="product-admin-meta">${esc(requestDate(item.createdAt))}</span></div>
+            <div class="order-details"><span>مشتری: <b>${esc(item.customerUsername || '—')}</b></span><span>درخواست شارژ: <b>${faNum(item.amountToman)} تومان</b></span><span>چهار رقم کارت مبدأ: <b dir="ltr">${esc(item.cardLast4)}</b></span></div>
+            ${item.status === 'pending' ? `<div class="order-controls"><div><label class="product-admin-meta">تأیید پس از تطبیق واریز</label><select data-wallet-status><option value="">انتخاب</option><option value="approved">تأیید و افزایش موجودی</option><option value="rejected">رد درخواست</option></select></div><div class="full"><label class="product-admin-meta">یادداشت مشتری</label><textarea data-wallet-message maxlength="1000">${esc(item.adminMessage || '')}</textarea></div><button class="btn" type="button" data-wallet-save>ثبت تصمیم</button></div>` : `<p class="product-admin-meta">${esc(item.adminMessage || '')}</p>`}
+          </article>`).join('') : '<p class="empty">درخواست شارژی ثبت نشده است.</p>';
+        $('#wallet-withdrawals-list').innerHTML = withdrawals.length ? withdrawals.map((item) => `
+          <article class="order-admin-card" data-wallet-request data-wallet-type="withdrawals" data-wallet-id="${esc(item.id)}">
+            <div class="order-head"><b class="order-code">${esc(item.id)}</b><span class="badge">${esc(WALLET_STATUS[item.status] || item.status)}</span><span class="product-admin-meta">${esc(requestDate(item.createdAt))}</span></div>
+            <div class="order-details"><span>مشتری: <b>${esc(item.customerUsername || '—')}</b></span><span>مبلغ: <b>${faNum(item.amountToman)} تومان</b></span><span>شماره کارت مقصد: <b dir="ltr">${esc(item.cardNumber || 'ناموجود')}</b></span><span>صاحب کارت: <b>${esc(item.cardHolderName)}</b></span></div>
+            ${item.status === 'pending' ? `<div class="order-controls"><div><label class="product-admin-meta">پس از انتقال بانکی دستی</label><select data-wallet-status><option value="">انتخاب</option><option value="paid">انتقال انجام شد و کسر موجودی</option><option value="rejected">رد و آزادسازی موجودی</option></select></div><div class="full"><label class="product-admin-meta">یادداشت</label><textarea data-wallet-message maxlength="1000">${esc(item.adminMessage || '')}</textarea></div><button class="btn" type="button" data-wallet-save>ثبت تصمیم</button></div>` : `<p class="product-admin-meta">${esc(item.adminMessage || '')}</p>`}
+          </article>`).join('') : '<p class="empty">درخواست برداشتی ثبت نشده است.</p>';
+        $('#wallet-ton-sales-list').innerHTML = tonSales.length ? tonSales.map((item) => `
+          <article class="order-admin-card" data-wallet-request data-wallet-type="ton-sales" data-wallet-id="${esc(item.id)}">
+            <div class="order-head"><b class="order-code">${esc(item.id)}</b><span class="badge">${esc(WALLET_STATUS[item.status] || item.status)}</span><span class="product-admin-meta">${esc(requestDate(item.createdAt))}</span></div>
+            <div class="order-details"><span>مشتری: <b>${esc(item.customerUsername || '—')}</b></span><span>درخواست: <b>${faNum(item.tonQuantity,8)} TON</b></span><span>نرخ قفل‌شده: <b>${faNum(item.payoutRateToman,4)} تومان / TON</b></span><span>اعتبار برآوردی: <b>${faNum(item.lockedValueToman)} تومان</b></span><span class="full">نشانی دریافت: <b dir="ltr">${esc(item.depositAddress)}</b></span><span class="full">هش تراکنش: <b dir="ltr">${esc(item.transactionHash || 'هنوز ثبت نشده')}</b></span></div>
+            ${['pending_deposit','deposit_reported'].includes(item.status) ? `<div class="order-controls"><div><label class="product-admin-meta">مقدار واقعی TON دریافتی؛ پیش‌فرض ${faNum(item.tonQuantity,8)}</label><input data-wallet-received type="number" min="0.00000001" max="100000" step="0.00000001" value="${item.receivedTon ?? item.tonQuantity}" /></div><div><label class="product-admin-meta">تصمیم پس از بررسی دستی شبکه</label><select data-wallet-status><option value="">انتخاب</option><option value="confirmed">تأیید دریافت و واریز اعتبار به کیف پول</option><option value="rejected">رد درخواست</option></select></div><div class="full"><label class="product-admin-meta">یادداشت</label><textarea data-wallet-message maxlength="1000">${esc(item.adminMessage || '')}</textarea></div><button class="btn" type="button" data-wallet-save>ثبت تصمیم</button></div>` : `<p class="product-admin-meta">مقدار تأییدشده: ${item.receivedTon === null ? '—' : `${faNum(item.receivedTon,8)} TON`} · اعتبار: ${item.creditedValueToman === null ? '—' : `${faNum(item.creditedValueToman)} تومان`} · ${esc(item.adminMessage || '')}</p>`}
+          </article>`).join('') : '<p class="empty">درخواست فروش TON ثبت نشده است.</p>';
+        message('#wallet-requests-msg', `${faNum(topups.filter((item) => item.status === 'pending').length)} شارژ، ${faNum(withdrawals.filter((item) => item.status === 'pending').length)} برداشت و ${faNum(tonSales.filter((item) => ['pending_deposit','deposit_reported'].includes(item.status)).length)} فروش TON در انتظار بررسی.`, true);
+      } catch (error) {
+        for (const id of ['#wallet-topups-list','#wallet-withdrawals-list','#wallet-ton-sales-list']) $(id).innerHTML = `<p class="empty">${esc(error.message)}</p>`;
+        message('#wallet-requests-msg', error.message);
+      }
+    }
+    $('#refresh-wallet-requests').addEventListener('click', loadWalletRequests);
+    $('#wallets-view').addEventListener('click', async (event) => {
+      const button = event.target.closest('[data-wallet-save]'); if (!button) return;
+      const card = button.closest('[data-wallet-request]');
+      const type = card.dataset.walletType;
+      const id = card.dataset.walletId;
+      const status = $('[data-wallet-status]', card).value;
+      if (!status) return message('#wallet-requests-msg','ابتدا وضعیت نهایی را انتخاب کن.');
+      const body = { status, adminMessage:$('[data-wallet-message]', card)?.value || '' };
+      if (type === 'ton-sales' && status === 'confirmed') body.receivedTon = Number($('[data-wallet-received]', card).value);
+      button.disabled = true;
+      try {
+        await api(`/api/admin/wallet/${type}/${encodeURIComponent(id)}/update`, { method:'POST', body });
+        message('#wallet-requests-msg','تصمیم مالی ثبت شد.',true);
+        await loadWalletRequests();
+      } catch (error) { message('#wallet-requests-msg',error.message); button.disabled = false; }
     });
 
     function addNetworkRow(network = {}) {
@@ -330,17 +422,20 @@
       const mode = $('#product-price-mode').value;
       const category = $('#product-category').value;
       $('#product-price-mode option[value="tabdeal"]').disabled = category !== 'crypto';
+      $('#product-price-mode option[value="ton-sell"]').disabled = category !== 'crypto';
       $('#product-price-mode option[value="telegram-ton"]').disabled = category !== 'telegram';
       $('#product-price-mode option[value="fragment-ton"]').disabled = category !== 'telegram';
-      if ((category !== 'crypto' && mode === 'tabdeal') || (category !== 'telegram' && ['telegram-ton', 'fragment-ton'].includes(mode))) $('#product-price-mode').value = 'quote';
+      if ((category !== 'crypto' && ['tabdeal', 'ton-sell'].includes(mode)) || (category !== 'telegram' && ['telegram-ton', 'fragment-ton'].includes(mode))) $('#product-price-mode').value = 'quote';
       const activeMode = $('#product-price-mode').value;
       const isFixed = activeMode === 'fixed';
       const isTabdeal = activeMode === 'tabdeal';
+      const isTonSell = activeMode === 'ton-sell';
       const isTelegramTon = activeMode === 'telegram-ton';
       const isFragmentTon = activeMode === 'fragment-ton';
       const needsTonConversion = isTelegramTon || isFragmentTon;
       $('#fixed-price-wrap').hidden = !isFixed;
       $('#tabdeal-price-wrap').hidden = !isTabdeal;
+      $('#ton-sell-price-wrap').hidden = !isTonSell;
       $('#telegram-ton-price-wrap').hidden = !needsTonConversion;
       $('#fragment-product-field').hidden = !isFragmentTon;
       $('#product-ton-cost-field').hidden = isFragmentTon;
@@ -435,6 +530,8 @@
         ? `${faNum(product.priceToman)} تومان فروش / ${esc(product.unit)}`
         : product.priceMode === 'tabdeal'
           ? `نرخ زنده ${esc(product.marketSymbol)} · افزایش ${((product.markupBps || 0) / 100).toFixed(2)}٪ · ${faNum((product.networks || []).length)} شبکه`
+          : product.priceMode === 'ton-sell'
+            ? 'نرخ فعال TON/IRT · درصد کسر پرداخت در تنظیمات فروشگاه'
           : product.priceMode === 'telegram-ton'
             ? `${faNum(product.tonCostPerUnit, 8)} TON + ${faNum(product.profitTomanPerUnit)} تومان سود/واحد · بازار ${esc(product.tonMarketSymbol)}`
             : product.priceMode === 'fragment-ton'
@@ -509,8 +606,8 @@
       if(toggle){toggle.disabled=true;try{await api(`/api/admin/products/${encodeURIComponent(toggle.dataset.productToggle)}/toggle`,{method:'POST'});await loadProducts();}catch(error){alert(error.message);}finally{toggle.disabled=false;}}
     });
 
-    async function loadSettings(){try{const data=await api('/api/admin/settings');$('#setting-support').value=data.supportTelegram||'';$('#setting-payment').value=data.paymentInstructions||'';$('#setting-tabdeal-enabled').checked=data.tabdealEnabled===true;$('#setting-fragment-enabled').checked=data.fragmentPricingEnabled!==false;$('#site-link').textContent=`مشاهده فروشگاه · ${data.siteDomain||''} ↗`;$('#setting-tabdeal-api-key').value='';$('#setting-tabdeal-api-secret').value='';$('#tabdeal-credentials-status').textContent=data.tabdealCredentialsConfigured?'API در فایل خصوصی سرور ثبت شده؛ مقدار کلیدها نمایش داده نمی‌شود.':'API تنظیم نشده است.';}catch(error){message('#settings-msg',error.message);}}
-    $('#settings-form').addEventListener('submit',async(event)=>{event.preventDefault();const button=$('#settings-save');button.disabled=true;try{await api('/api/admin/settings',{method:'POST',body:{supportTelegram:$('#setting-support').value.trim(),paymentInstructions:$('#setting-payment').value.trim(),tabdealEnabled:$('#setting-tabdeal-enabled').checked,fragmentPricingEnabled:$('#setting-fragment-enabled').checked}});message('#settings-msg','تنظیمات ذخیره شد.',true);}catch(error){message('#settings-msg',error.message);}finally{button.disabled=false;}});
+    async function loadSettings(){try{const data=await api('/api/admin/settings');$('#setting-support').value=data.supportTelegram||'';$('#setting-payment').value=data.paymentInstructions||'';$('#setting-payment-card').value=data.paymentCardNumber||'';$('#setting-payment-card-holder').value=data.paymentCardHolder||'';$('#setting-gram-wallet').value=data.gramDepositWalletAddress||'';$('#setting-gram-discount').value=Number(data.gramSellDiscountPercent||0);$('#setting-tabdeal-enabled').checked=data.tabdealEnabled===true;$('#setting-fragment-enabled').checked=data.fragmentPricingEnabled!==false;$('#site-link').textContent=`مشاهده فروشگاه · ${data.siteDomain||''} ↗`;$('#setting-tabdeal-api-key').value='';$('#setting-tabdeal-api-secret').value='';$('#tabdeal-credentials-status').textContent=data.tabdealCredentialsConfigured?'API در فایل خصوصی سرور ثبت شده؛ مقدار کلیدها نمایش داده نمی‌شود.':'API تنظیم نشده است.';}catch(error){message('#settings-msg',error.message);}}
+    $('#settings-form').addEventListener('submit',async(event)=>{event.preventDefault();const button=$('#settings-save');button.disabled=true;try{await api('/api/admin/settings',{method:'POST',body:{supportTelegram:$('#setting-support').value.trim(),paymentInstructions:$('#setting-payment').value.trim(),paymentCardNumber:$('#setting-payment-card').value.trim(),paymentCardHolder:$('#setting-payment-card-holder').value.trim(),gramDepositWalletAddress:$('#setting-gram-wallet').value.trim(),gramSellDiscountPercent:Number($('#setting-gram-discount').value),tabdealEnabled:$('#setting-tabdeal-enabled').checked,fragmentPricingEnabled:$('#setting-fragment-enabled').checked}});message('#settings-msg','تنظیمات ذخیره شد.',true);}catch(error){message('#settings-msg',error.message);}finally{button.disabled=false;}});
     $('#tabdeal-credentials-form').addEventListener('submit',async(event)=>{
       event.preventDefault();
       const apiKey=$('#setting-tabdeal-api-key').value.trim();

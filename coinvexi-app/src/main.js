@@ -138,6 +138,12 @@ let activeFilter = 'all';
 let selectedProduct = null;
 const searchKey = (value) => String(value ?? '').normalize('NFKC').toLocaleLowerCase('fa').replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').trim();
 let lastOrderCredentials = null;
+let siteConfig = {};
+let walletState = { authenticated: false };
+let walletNextAction = '';
+let pendingTrackPayment = null;
+let activeTrackCredentials = null;
+let walletOrderPaymentInfo = null;
 const categoryLabel = (category) => category === 'crypto' ? 'ارز دیجیتال' : 'خدمات تلگرام';
 const productIconBrand = (product) => {
   const identity = searchKey(`${product.id} ${product.name} ${product.unit}`);
@@ -166,6 +172,10 @@ const productIcon = (product) => {
 };
 const isLivePriceMode = (mode) => ['tabdeal', 'telegram-ton', 'fragment-ton'].includes(mode);
 const priceLabel = (product) => {
+  if (product.priceMode === 'ton-sell') {
+    const price = livePrices.get(product.id);
+    return price?.available ? `${faNum(price.sellUnitRateToman, 4)} تومان / TON` : 'نرخ TON موقتاً در دسترس نیست';
+  }
   if (isLivePriceMode(product.priceMode)) {
     const price = livePrices.get(product.id);
     if (!price?.available) return 'قیمت زنده موقتاً در دسترس نیست';
@@ -200,8 +210,8 @@ function renderProducts() {
       <div class="product-top"><span class="product-icon product-icon--${productIconBrand(product)}" aria-hidden="true">${productIcon(product)}</span><span class="product-tag">${categoryLabel(product.category)}</span></div>
       <h3>${esc(product.name)}</h3>
       <p class="product-description">${esc(product.description)}</p>
-      <div class="product-foot"><div><span class="product-price-label">${product.priceMode === 'tabdeal' ? 'نرخ فروش لحظه‌ای' : ['telegram-ton', 'fragment-ton'].includes(product.priceMode) ? 'قیمت نهایی' : product.priceMode === 'fixed' ? 'قیمت فروش' : 'نرخ نهایی'}</span><strong class="product-price">${priceLabel(product)}</strong></div><span class="product-unit">${product.priceMode === 'tabdeal' ? 'هزینه شبکه در پیش‌فاکتور جداگانه محاسبه می‌شود' : product.priceMode === 'fragment-ton' && product.fragmentProduct === 'premium' ? 'بسته‌های ۳، ۶ و ۱۲ ماهه؛ نرخ لحظه‌ای' : ['telegram-ton', 'fragment-ton'].includes(product.priceMode) ? `مبلغ نهایی به‌ازای هر ${esc(product.unit || 'واحد')}` : product.priceMode === 'fixed' ? `به‌ازای هر ${esc(product.unit || 'واحد')}` : 'تأیید پیش از پرداخت'}</span></div>
-      <button class="btn ${product.category === 'crypto' ? 'btn-ghost' : 'btn-primary'} product-action" type="button" data-order-product="${esc(product.id)}"><span class="btn-label">${product.priceMode === 'tabdeal' ? 'دریافت پیش‌فاکتور' : ['telegram-ton', 'fragment-ton'].includes(product.priceMode) ? 'دریافت قیمت نهایی' : 'ثبت درخواست'}</span><span class="btn-arrow" aria-hidden="true">↙</span></button>
+      <div class="product-foot"><div><span class="product-price-label">${product.priceMode === 'ton-sell' ? 'نرخ پرداختی به فروشنده' : product.priceMode === 'tabdeal' ? 'نرخ فروش لحظه‌ای' : ['telegram-ton', 'fragment-ton'].includes(product.priceMode) ? 'قیمت نهایی' : product.priceMode === 'fixed' ? 'قیمت فروش' : 'نرخ نهایی'}</span><strong class="product-price">${priceLabel(product)}</strong></div><span class="product-unit">${product.priceMode === 'ton-sell' ? 'نرخ قفل‌شده هنگام ثبت درخواست؛ دریافت روی شبکه TON' : product.priceMode === 'tabdeal' ? 'هزینه شبکه در پیش‌فاکتور جداگانه محاسبه می‌شود' : product.priceMode === 'fragment-ton' && product.fragmentProduct === 'premium' ? 'بسته‌های ۳، ۶ و ۱۲ ماهه؛ نرخ لحظه‌ای' : ['telegram-ton', 'fragment-ton'].includes(product.priceMode) ? `مبلغ نهایی به‌ازای هر ${esc(product.unit || 'واحد')}` : product.priceMode === 'fixed' ? `به‌ازای هر ${esc(product.unit || 'واحد')}` : 'تأیید پیش از پرداخت'}</span></div>
+      <button class="btn ${product.category === 'crypto' ? 'btn-ghost' : 'btn-primary'} product-action" type="button" data-order-product="${esc(product.id)}"><span class="btn-label">${product.priceMode === 'ton-sell' ? 'فروش TON به COINVEXI' : product.priceMode === 'tabdeal' ? 'دریافت پیش‌فاکتور' : ['telegram-ton', 'fragment-ton'].includes(product.priceMode) ? 'دریافت قیمت نهایی' : 'ثبت درخواست'}</span><span class="btn-arrow" aria-hidden="true">↙</span></button>
     </article>`).join('');
 }
 
@@ -221,6 +231,204 @@ const statusText = (element, text, ok = false) => {
   element.textContent = text || '';
   element.classList.toggle('ok', !!ok);
 };
+const walletModal = $('#wallet-modal');
+const WALLET_STATUS_LABEL = {
+  pending:'در انتظار بررسی مدیر', approved:'تأیید و به کیف پول افزوده شد', rejected:'رد شد',
+  paid:'انتقال بانکی انجام شد', pending_deposit:'در انتظار واریز TON',
+  deposit_reported:'واریز اعلام شد؛ در انتظار تأیید مدیر', confirmed:'TON دریافت و اعتبار ثبت شد',
+};
+const walletOrderStatusLabel = {
+  pending_quote:'در انتظار بررسی مدیر', quoted:'مبلغ اعلام شد؛ در انتظار پرداخت',
+  payment_pending:'در انتظار تطبیق کارت‌به‌کارت', paid:'پرداخت تأیید شد', completed:'تکمیل شده', cancelled:'رد شده',
+};
+function selectWalletAuthMode(mode = 'login') {
+  $('#wallet-login-form').hidden = mode !== 'login';
+  $('#wallet-register-form').hidden = mode !== 'register';
+  $$('[data-wallet-mode]').forEach((button) => {
+    const selected = button.dataset.walletMode === mode;
+    button.classList.toggle('is-active', selected);
+    button.setAttribute('aria-pressed', String(selected));
+  });
+}
+function renderWallet() {
+  const authenticated = walletState.authenticated === true;
+  $('#wallet-auth-view').hidden = authenticated;
+  $('#wallet-dashboard').hidden = !authenticated;
+  if (!authenticated) return;
+  $('#wallet-username').textContent = walletState.username || '';
+  $('#wallet-balance').textContent = faNum(walletState.balanceToman);
+  $('#wallet-available').textContent = faNum(walletState.availableToman);
+  $('#wallet-payment-card-number').textContent = siteConfig.paymentCardNumber || 'شماره کارت تنظیم نشده';
+  $('#wallet-payment-card-holder').textContent = siteConfig.paymentCardHolder || '—';
+  $('#wallet-withdrawal-amount').max = String(Math.max(0, walletState.availableToman || 0));
+  const orders = walletState.orders || [];
+  $('#wallet-orders-list').innerHTML = orders.length ? orders.map((order) => {
+    const payable = ['quoted','payment_pending'].includes(order.status) && Number.isSafeInteger(order.totalToman) && order.totalToman > 0;
+    const cardPaymentPending = order.status === 'payment_pending' && order.paymentMethod === 'card';
+    const paymentActions = cardPaymentPending
+      ? `<div class="wallet-card-destination"><span>شماره کارت مقصد</span><b dir="ltr">${esc(siteConfig.paymentCardNumber || '—')}</b><span>به نام</span><b>${esc(siteConfig.paymentCardHolder || '—')}</b></div><p class="security-callout">گزارش کارت‌به‌کارت ثبت شده و در انتظار تطبیق دستی است؛ برای جلوگیری از پرداخت دوباره، تا تعیین وضعیت منتظر بمان.</p>`
+      : payable ? `<div class="wallet-order-actions"><button class="btn btn-primary btn-small" type="button" data-wallet-order-wallet="${esc(order.code)}">پرداخت از کیف پول</button><label>چهار رقم کارت مبدأ <input type="text" inputmode="numeric" maxlength="4" data-wallet-order-last4="${esc(order.code)}" /></label><button class="btn btn-ghost btn-small" type="button" data-wallet-order-card="${esc(order.code)}">پرداخت کارت‌به‌کارت</button></div>` : '';
+    return `<article class="wallet-request-card"><div class="wallet-request-head"><b dir="ltr">${esc(order.code)}</b><span>${esc(walletOrderStatusLabel[order.status] || order.status)}</span></div><p>${esc(order.productName)} · ${faNum(order.quantity,8)} ${esc(order.unit || '')} · ${order.totalToman === null ? 'مبلغ پس از استعلام' : `${faNum(order.totalToman)} تومان`}</p>${order.paymentMethod ? `<small>روش پرداخت: ${order.paymentMethod === 'wallet' ? 'کیف پول' : 'کارت‌به‌کارت'}${order.paymentCardLast4 ? ` · چهار رقم ${esc(order.paymentCardLast4)}` : ''}</small>` : ''}${order.adminMessage ? `<p>${esc(order.adminMessage)}</p>` : ''}${paymentActions}</article>`;
+  }).join('') : '<p class="wallet-empty">سفارشی برای این حساب ثبت نشده است.</p>';
+  const sales = walletState.tonSales || [];
+  $('#wallet-ton-sales-list').innerHTML = sales.length ? sales.map((sale) => `
+    <article class="wallet-request-card"><div class="wallet-request-head"><b dir="ltr">${esc(sale.id)}</b><span>${esc(WALLET_STATUS_LABEL[sale.status] || sale.status)}</span></div>
+      <p>${faNum(sale.tonQuantity,8)} TON · نرخ قفل‌شده ${faNum(sale.payoutRateToman,4)} تومان / TON · ارزش ${faNum(sale.lockedValueToman)} تومان</p>
+      <p class="wallet-address-line"><b>نشانی TON:</b> <span dir="ltr">${esc(sale.depositAddress)}</span> <button type="button" class="btn btn-ghost btn-small" data-wallet-copy="${esc(sale.depositAddress)}">کپی</button></p>
+      ${sale.transactionHash ? `<p class="wallet-address-line"><b>هش تراکنش:</b> <span dir="ltr">${esc(sale.transactionHash)}</span></p>` : ''}
+      ${sale.creditedValueToman !== null ? `<p>اعتبار ثبت‌شده: <b>${faNum(sale.creditedValueToman)} تومان</b></p>` : ''}
+      ${sale.adminMessage ? `<p>${esc(sale.adminMessage)}</p>` : ''}
+      ${sale.status === 'pending_deposit' ? `<form class="wallet-ton-report" data-ton-report="${esc(sale.id)}"><label>هش/شناسهٔ تراکنش TON <input type="text" maxlength="180" data-ton-hash required /></label><button class="btn btn-ghost btn-small" type="submit">اعلام واریز</button></form>` : ''}
+    </article>`).join('') : '<p class="wallet-empty">درخواست فروش TON ثبت نشده است.</p>';
+  const fiatRequests = [...(walletState.topups || []).map((item) => ({ ...item, kind:'شارژ' })), ...(walletState.withdrawals || []).map((item) => ({ ...item, kind:'برداشت' }))]
+    .sort((left,right) => Date.parse(right.createdAt)-Date.parse(left.createdAt));
+  $('#wallet-fiat-requests-list').innerHTML = fiatRequests.length ? fiatRequests.slice(0,30).map((item) => `<article class="wallet-request-card"><div class="wallet-request-head"><b>${item.kind} · ${faNum(item.amountToman)} تومان</b><span>${esc(WALLET_STATUS_LABEL[item.status] || item.status)}</span></div><small>${esc(new Date(item.createdAt).toLocaleString('fa-IR',{dateStyle:'medium',timeStyle:'short'}))}${item.cardLast4 ? ` · کارت مبدأ **** ${esc(item.cardLast4)}` : ''}${item.cardNumberMasked ? ` · کارت مقصد ${esc(item.cardNumberMasked)}` : ''}</small>${item.adminMessage ? `<p>${esc(item.adminMessage)}</p>` : ''}</article>`).join('') : '<p class="wallet-empty">درخواستی ثبت نشده است.</p>';
+  const ledger = walletState.ledger || [];
+  $('#wallet-ledger-list').innerHTML = ledger.length ? ledger.map((entry) => `<article class="wallet-request-card wallet-ledger-row"><span>${esc(entry.description || entry.type)}</span><b class="${entry.deltaToman >= 0 ? 'wallet-credit' : 'wallet-debit'}">${entry.deltaToman >= 0 ? '+' : '−'}${faNum(Math.abs(entry.deltaToman))} تومان</b><small>${esc(new Date(entry.createdAt).toLocaleString('fa-IR',{dateStyle:'short',timeStyle:'short'}))}</small></article>`).join('') : '<p class="wallet-empty">تراکنشی ثبت نشده است.</p>';
+  const info = $('#wallet-order-payment-info');
+  if (walletOrderPaymentInfo && info) {
+    info.hidden = false;
+    info.innerHTML = `<h3>جزئیات کارت‌به‌کارت سفارش ${esc(walletOrderPaymentInfo.orderCode)}</h3><p>شماره کارت: <b dir="ltr">${esc(walletOrderPaymentInfo.paymentCardNumber)}</b></p><p>به نام: <b>${esc(walletOrderPaymentInfo.paymentCardHolder)}</b></p><p class="security-callout">پس از واریز، پرداخت تا بررسی دستی مدیر در انتظار می‌ماند.</p>`;
+  } else if (info) info.hidden = true;
+}
+async function refreshWalletState() {
+  walletState = await api('/api/wallet/session');
+  renderWallet();
+  return walletState;
+}
+function closeWalletModal() {
+  if (walletModal) walletModal.hidden = true;
+  document.body.style.overflow = '';
+  if (lenis && !orderModal?.hidden) return;
+  if (lenis) lenis.start();
+}
+function openWalletModal(action = '') {
+  if (!walletModal) return;
+  walletNextAction = action;
+  selectWalletAuthMode('login');
+  walletModal.hidden = false;
+  document.body.style.overflow = 'hidden';
+  if (lenis) lenis.stop();
+  refreshWalletState().then((state) => {
+    if (state.authenticated && walletNextAction === 'ton-sale') setTimeout(() => $('#wallet-ton-sale-quantity')?.focus(), 30);
+    if (state.authenticated && pendingTrackPayment) submitTrackedPayment();
+  }).catch((error) => statusText($('#wallet-modal-status'), error.message));
+}
+$$('[data-wallet-open]').forEach((button) => button.addEventListener('click', () => { closeMenu(); openWalletModal(); }));
+$$('[data-wallet-close]').forEach((button) => button.addEventListener('click', closeWalletModal));
+$$('[data-wallet-mode]').forEach((button) => button.addEventListener('click', () => selectWalletAuthMode(button.dataset.walletMode)));
+async function submitWalletAuth(mode) {
+  const register = mode === 'register';
+  const form = register ? $('#wallet-register-form') : $('#wallet-login-form');
+  const button = $('button[type="submit"]', form);
+  button.disabled = true;
+  statusText($('#wallet-modal-status'), register ? 'در حال ساخت حساب…' : 'در حال ورود…', true);
+  try {
+    walletState = await api(register ? '/api/wallet/register' : '/api/wallet/login', {
+      method:'POST', body: {
+        username: register ? $('#wallet-register-username').value.trim() : $('#wallet-login-username').value.trim(),
+        password: register ? $('#wallet-register-password').value : $('#wallet-login-password').value,
+      },
+    });
+    form.reset();
+    renderWallet();
+    statusText($('#wallet-modal-status'), 'حساب کیف پول آماده است.', true);
+    if (pendingTrackPayment) await submitTrackedPayment();
+    else if (walletNextAction === 'ton-sale') setTimeout(() => $('#wallet-ton-sale-quantity')?.focus(), 30);
+  } catch (error) { statusText($('#wallet-modal-status'), error.message); }
+  finally { button.disabled = false; }
+}
+$('#wallet-login-form').addEventListener('submit', (event) => { event.preventDefault(); submitWalletAuth('login'); });
+$('#wallet-register-form').addEventListener('submit', (event) => { event.preventDefault(); submitWalletAuth('register'); });
+$('#wallet-logout').addEventListener('click', async () => {
+  await api('/api/wallet/logout', { method:'POST' }).catch(() => {});
+  walletState = { authenticated:false };
+  walletOrderPaymentInfo = null;
+  selectWalletAuthMode('login');
+  renderWallet();
+  statusText($('#wallet-modal-status'), 'از حساب خارج شدی.', true);
+});
+$('#wallet-copy-payment-card').addEventListener('click', () => copyText(siteConfig.paymentCardNumber || '', $('#wallet-copy-payment-card')));
+$('#wallet-topup-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = $('button[type="submit"]', form); button.disabled = true;
+  try {
+    const result = await api('/api/wallet/topups', { method:'POST', body:{ amountToman:$('#wallet-topup-amount').value, cardLast4:$('#wallet-topup-last4').value } });
+    siteConfig.paymentCardNumber = result.paymentCardNumber;
+    siteConfig.paymentCardHolder = result.paymentCardHolder;
+    form.reset();
+    statusText($('#wallet-modal-status'), result.message, true);
+    await refreshWalletState();
+  } catch (error) { statusText($('#wallet-modal-status'), error.message); }
+  finally { button.disabled = false; }
+});
+$('#wallet-withdrawal-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = $('button[type="submit"]', form); button.disabled = true;
+  try {
+    const result = await api('/api/wallet/withdrawals', { method:'POST', body:{
+      amountToman:$('#wallet-withdrawal-amount').value,
+      cardNumber:$('#wallet-withdrawal-card').value,
+      cardHolderName:$('#wallet-withdrawal-holder').value,
+    } });
+    form.reset();
+    statusText($('#wallet-modal-status'), result.message, true);
+    await refreshWalletState();
+  } catch (error) { statusText($('#wallet-modal-status'), error.message); }
+  finally { button.disabled = false; }
+});
+$('#wallet-ton-sale-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = $('button[type="submit"]', form); button.disabled = true;
+  try {
+    const result = await api('/api/wallet/ton-sales', { method:'POST', body:{ tonQuantity:Number($('#wallet-ton-sale-quantity').value) } });
+    const sale = result.sale;
+    $('#wallet-ton-sale-created').innerHTML = `<b>درخواست ${esc(sale.id)} ثبت شد.</b><p>${faNum(sale.tonQuantity,8)} TON · نرخ قفل‌شده ${faNum(sale.payoutRateToman,4)} تومان/TON · اعتبار برآوردی ${faNum(sale.lockedValueToman)} تومان</p><p>به این نشانی در شبکه TON انتقال بده:</p><p class="wallet-address-line"><b dir="ltr">${esc(sale.depositAddress)}</b><button type="button" class="btn btn-ghost btn-small" id="wallet-copy-ton-address">کپی نشانی</button></p><small>نرخ این درخواست منقضی نمی‌شود؛ پس از ارسال، هش تراکنش را در فهرست زیر ثبت کن. اعتبار بعد از بررسی دستی مدیر افزوده می‌شود.</small>`;
+    $('#wallet-ton-sale-created').hidden = false;
+    form.reset();
+    statusText($('#wallet-modal-status'), result.message, true);
+    await refreshWalletState();
+  } catch (error) { statusText($('#wallet-modal-status'), error.message); }
+  finally { button.disabled = false; }
+});
+$('#wallet-ton-sale-created').addEventListener('click', (event) => {
+  if (event.target.closest('#wallet-copy-ton-address')) copyText($('#wallet-ton-sale-created b[dir="ltr"]')?.textContent || '', $('#wallet-copy-ton-address'));
+});
+async function payAccountOrder(orderCode, method, last4 = '') {
+  try {
+    const result = await api(`/api/orders/${encodeURIComponent(orderCode)}/payment`, { method:'POST', body:{ method, cardLast4:last4 } });
+    if (method === 'card') walletOrderPaymentInfo = { orderCode, paymentCardNumber:result.paymentCardNumber, paymentCardHolder:result.paymentCardHolder };
+    statusText($('#wallet-modal-status'), method === 'wallet' ? 'پرداخت از کیف پول انجام شد.' : 'درخواست پرداخت ثبت شد؛ پس از واریز، مدیر آن را تطبیق می‌دهد.', true);
+    await refreshWalletState();
+  } catch (error) { statusText($('#wallet-modal-status'), error.message); }
+}
+$('#wallet-orders-list').addEventListener('click', (event) => {
+  const walletButton = event.target.closest('[data-wallet-order-wallet]');
+  const cardButton = event.target.closest('[data-wallet-order-card]');
+  if (walletButton) payAccountOrder(walletButton.dataset.walletOrderWallet, 'wallet');
+  if (cardButton) {
+    const code = cardButton.dataset.walletOrderCard;
+    const last4 = $(`[data-wallet-order-last4="${code}"]`)?.value || '';
+    payAccountOrder(code, 'card', last4);
+  }
+});
+$('#wallet-ton-sales-list').addEventListener('submit', async (event) => {
+  const form = event.target.closest('[data-ton-report]'); if (!form) return;
+  event.preventDefault();
+  const button = $('button[type="submit"]', form); button.disabled = true;
+  try {
+    await api(`/api/wallet/ton-sales/${encodeURIComponent(form.dataset.tonReport)}/report`, { method:'POST', body:{ transactionHash:$('[data-ton-hash]',form).value.trim() } });
+    statusText($('#wallet-modal-status'), 'هش تراکنش ثبت شد؛ منتظر بررسی دستی مدیر بمان.', true);
+    await refreshWalletState();
+  } catch (error) { statusText($('#wallet-modal-status'), error.message); button.disabled = false; }
+});
+$('#wallet-ton-sales-list').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-wallet-copy]');
+  if (button) copyText(button.dataset.walletCopy, button);
+});
 const orderModal = $('#order-modal');
 let activeLiveQuote = null;
 let quoteRequestSequence = 0;
@@ -320,6 +528,10 @@ function syncMemoInput(isCrypto = selectedProduct?.category === 'crypto') {
 function openOrder(productId) {
   selectedProduct = allProducts.find((item) => item.id === productId);
   if (!selectedProduct || !orderModal) return;
+  if (selectedProduct.priceMode === 'ton-sell') {
+    openWalletModal('ton-sale');
+    return;
+  }
   clearTimeout(quoteDebounceTimer); clearInterval(quoteRefreshTimer); activeLiveQuote = null; quoteRequestSequence += 1;
   $('#order-form').reset();
   $('#order-form').hidden = false;
@@ -409,7 +621,7 @@ $('#order-track-now')?.addEventListener('click', () => {
   $('#track-secret').value = lastOrderCredentials.secret;
   closeOrderModal();
   $('#track')?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' });
-  $('#track-code')?.focus({ preventScroll: true });
+  $('#track-form')?.requestSubmit();
 });
 $('#copy-order-code')?.addEventListener('click', async () => {
   if (lastOrderCredentials) await copyText(lastOrderCredentials.code, $('#copy-order-code'), 'کپی شد ✓');
@@ -417,7 +629,7 @@ $('#copy-order-code')?.addEventListener('click', async () => {
 $('#copy-order-secret')?.addEventListener('click', async () => {
   if (lastOrderCredentials) await copyText(lastOrderCredentials.secret, $('#copy-order-secret'), 'کپی شد ✓');
 });
-window.addEventListener('keydown', (event) => { if (event.key === 'Escape') { closeOrderModal(); closeMenu(); } });
+window.addEventListener('keydown', (event) => { if (event.key === 'Escape') { if (walletModal && !walletModal.hidden) closeWalletModal(); else closeOrderModal(); closeMenu(); } });
 
 function validQuantity(product, raw) {
   if (product.minQuantity === 1 && product.maxQuantity === 1) return 1;
@@ -472,10 +684,10 @@ $('#order-form')?.addEventListener('submit', async (event) => {
     $('#order-success-code').textContent = result.code;
     $('#order-success-secret').textContent = result.trackSecret;
     $('#order-success-copy').textContent = result.networkName
-      ? `درخواست ${result.productName} ثبت شد. نرخ فروش هر واحد ${faNum(result.sellUnitRateToman,6)} تومان؛ مبلغ ارز ${faNum(result.subtotalToman)} تومان، هزینه شبکه ${result.networkName} ${faNum(result.networkFeeToman)} تومان و جمع کل ${faNum(result.totalToman)} تومان است. پیش از پرداخت، تأیید نهایی را از پشتیبانی بگیر.`
+      ? `درخواست ${result.productName} ثبت شد. نرخ فروش هر واحد ${faNum(result.sellUnitRateToman,6)} تومان؛ مبلغ ارز ${faNum(result.subtotalToman)} تومان، هزینه شبکه ${result.networkName} ${faNum(result.networkFeeToman)} تومان و جمع محاسبه‌شده ${faNum(result.totalToman)} تومان است. مدیریت مبلغ نهایی را تأیید می‌کند؛ سپس از پیگیری سفارش با کیف پول یا کارت‌به‌کارت پرداخت کن.`
       : result.totalToman !== null && result.totalToman !== undefined
-        ? `درخواست ${result.productName} ثبت شد. مبلغ فروش محاسبه‌شده ${faNum(result.totalToman)} تومان است؛ پیش از پرداخت، تأیید نهایی را از پشتیبانی بگیر.`
-        : `درخواست ${result.productName} ثبت شد. قیمت، موجودی و جزئیات انجام از راه ارتباطی ثبت‌شده هماهنگ می‌شود؛ فعلاً پرداختی انجام نده.`;
+        ? `درخواست ${result.productName} ثبت شد. مبلغ محاسبه‌شده ${faNum(result.totalToman)} تومان است. پس از تأیید مبلغ نهایی توسط مدیریت، از پیگیری سفارش با کیف پول یا کارت‌به‌کارت پرداخت کن.`
+        : `درخواست ${result.productName} ثبت شد. قیمت، موجودی و جزئیات انجام از راه ارتباطی ثبت‌شده هماهنگ می‌شود؛ پس از تأیید مبلغ، از صفحهٔ پیگیری با کیف پول یا کارت‌به‌کارت پرداخت کن.`;
     clearInterval(quoteRefreshTimer); quoteRefreshTimer = null;
     $('#order-form').hidden = true;
     $('#order-success').hidden = false;
@@ -494,16 +706,20 @@ $('#order-form')?.addEventListener('submit', async (event) => {
 
 const ORDER_STATUS = {
   pending_quote: 'در انتظار بررسی و اعلام قیمت',
-  quoted: 'قیمت اعلام‌شده — منتظر پاسخ شما',
-  payment_pending: 'در انتظار تأیید پرداخت',
+  quoted: 'مبلغ اعلام شد — آمادهٔ پرداخت',
+  payment_pending: 'در انتظار تطبیق کارت‌به‌کارت',
   paid: 'پرداخت تأیید شد — در حال انجام',
   completed: 'تکمیل شده',
-  cancelled: 'لغو شده',
+  cancelled: 'رد شده',
 };
 const dateFa = (value) => value ? new Date(value).toLocaleString('fa-IR', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
-function renderTrackResult(order) {
+function renderTrackResult(order, credentials = activeTrackCredentials, paymentInfo = null) {
   const result = $('#track-result');
   const chipClass = order.status === 'completed' ? 'completed' : order.status === 'cancelled' ? 'cancelled' : '';
+  const payable = ['quoted','payment_pending'].includes(order.status) && Number.isSafeInteger(order.totalToman) && order.totalToman > 0;
+  const cardPaymentPending = order.status === 'payment_pending' && order.paymentMethod === 'card';
+  const cardNumber = paymentInfo?.paymentCardNumber || (order.paymentMethod === 'card' ? siteConfig.paymentCardNumber : '');
+  const cardHolder = paymentInfo?.paymentCardHolder || (order.paymentMethod === 'card' ? siteConfig.paymentCardHolder : '');
   result.innerHTML = `
     <article class="track-result-card">
       <span class="track-chip ${chipClass}">${esc(ORDER_STATUS[order.status] || order.status)}</span>
@@ -513,9 +729,12 @@ function renderTrackResult(order) {
         <span>مقدار: <b>${esc(formatQuantity(order.quantity))} ${esc(order.unit || '')}</b></span>
         <span>زمان ثبت: <b>${esc(dateFa(order.createdAt))}</b></span>
         <span>مبلغ نهایی: <b>${order.totalToman !== null && order.totalToman !== undefined ? `${esc(faNum(order.totalToman))} تومان` : 'پس از استعلام'}</b></span>
+        ${order.paymentMethod ? `<span>روش پرداخت: <b>${order.paymentMethod === 'wallet' ? 'کیف پول' : `کارت‌به‌کارت · چهار رقم ${esc(order.paymentCardLast4 || '—')}`}</b></span>` : ''}
         ${order.networkName ? `<span>مبلغ ارز: <b>${esc(faNum(order.subtotalToman))} تومان</b></span><span>شبکه: <b>${esc(order.networkName)}</b> · هزینه شبکه: <b>${esc(faNum(order.networkFeeToman))} تومان</b></span><span>نرخ فروش هر واحد: <b>${esc(faNum(order.sellUnitRateToman,6))} تومان</b></span>` : ''}
       </div>
       ${order.adminMessage ? `<p class="track-result-message">${esc(order.adminMessage)}</p>` : '<p class="track-result-message">هنوز یادداشتی از پشتیبانی ثبت نشده است.</p>'}
+      ${cardNumber ? `<div class="wallet-card-destination"><span>شماره کارت مقصد</span><b dir="ltr">${esc(cardNumber)}</b><span>به نام</span><b>${esc(cardHolder || '')}</b><button type="button" class="btn btn-ghost btn-small" data-track-copy-card>کپی شماره کارت</button><small>${cardPaymentPending ? 'گزارش کارت‌به‌کارت ثبت شده است؛ مدیر پس از تطبیق واقعی وضعیت را به‌روز می‌کند.' : 'در صورت واریز، مدیر پس از تطبیق واقعی پرداخت را تأیید می‌کند.'}</small></div>` : ''}
+      ${payable && credentials && !cardPaymentPending ? `<div class="track-payment-actions"><p>روش پرداخت را انتخاب کن. کارت‌به‌کارت تا بررسی دستی مدیر در انتظار می‌ماند.</p><button type="button" class="btn btn-primary btn-small" data-track-wallet-pay>پرداخت ${faNum(order.totalToman)} تومان از کیف پول</button><form data-track-card-form><label>چهار رقم پایانی کارت مبدأ <input type="text" inputmode="numeric" maxlength="4" data-track-card-last4 required /></label><button type="submit" class="btn btn-ghost btn-small">پرداخت کارت‌به‌کارت</button></form></div>` : cardPaymentPending ? '<p class="security-callout">گزارش کارت‌به‌کارت ثبت شده و در انتظار تطبیق دستی است؛ برای جلوگیری از پرداخت دوباره، تا تعیین وضعیت منتظر بمان.</p>' : payable ? '<p class="security-callout">برای انتخاب روش پرداخت، کد و رمز همین سفارش را از ابتدا وارد کن.</p>' : ''}
     </article>`;
   result.hidden = false;
 }
@@ -532,12 +751,66 @@ $('#track-form')?.addEventListener('submit', async (event) => {
       secret: $('#track-secret').value.trim(),
     } });
     statusText($('#track-status'), '');
-    renderTrackResult(order);
+    activeTrackCredentials = { code:$('#track-code').value.trim().toUpperCase(), secret:$('#track-secret').value.trim() };
+    renderTrackResult(order, activeTrackCredentials);
   } catch (error) {
     statusText($('#track-status'), error.message || 'سفارشی با این کد و رمز پیدا نشد.');
   } finally {
     button.disabled = false;
   }
+});
+async function submitTrackedPayment() {
+  if (!pendingTrackPayment) return;
+  if (!walletState.authenticated) {
+    openWalletModal();
+    statusText($('#wallet-modal-status'), 'برای انجام پرداخت ابتدا وارد حساب کیف پول شو.');
+    return;
+  }
+  const payment = pendingTrackPayment;
+  statusText($('#track-status'), 'در حال ثبت روش پرداخت…', true);
+  try {
+    const result = await api(`/api/orders/${encodeURIComponent(payment.code)}/payment`, {
+      method:'POST', body:{ secret:payment.secret, method:payment.method, cardLast4:payment.cardLast4 },
+    });
+    pendingTrackPayment = null;
+    activeTrackCredentials = { code:payment.code, secret:payment.secret };
+    renderTrackResult(result.order, activeTrackCredentials, result);
+    statusText($('#track-status'), payment.method === 'wallet' ? 'پرداخت از کیف پول انجام شد.' : 'جزئیات کارت نمایش داده شد؛ پس از واریز، مدیر پرداخت را تطبیق می‌دهد.', true);
+    await refreshWalletState();
+  } catch (error) {
+    if (error.status === 401) {
+      walletState = { authenticated:false };
+      renderWallet();
+      openWalletModal();
+      statusText($('#wallet-modal-status'), 'برای پرداخت، وارد حساب شو یا حساب تازه بساز.');
+    } else {
+      pendingTrackPayment = null;
+      statusText($('#track-status'), error.message);
+    }
+  }
+}
+function startTrackedPayment(method, cardLast4 = '') {
+  if (!activeTrackCredentials) return statusText($('#track-status'), 'ابتدا سفارش را با کد و رمز پیگیری استعلام کن.');
+  pendingTrackPayment = { ...activeTrackCredentials, method, cardLast4 };
+  if (!walletState.authenticated) {
+    openWalletModal();
+    statusText($('#wallet-modal-status'), 'برای انتخاب روش پرداخت، ابتدا وارد حساب کیف پول شو.');
+    return;
+  }
+  submitTrackedPayment();
+}
+$('#track-result').addEventListener('click', (event) => {
+  if (event.target.closest('[data-track-wallet-pay]')) startTrackedPayment('wallet');
+  const copyCardButton = event.target.closest('[data-track-copy-card]');
+  if (copyCardButton) {
+    const cardNumber = $('.wallet-card-destination b[dir="ltr"]', copyCardButton.closest('.wallet-card-destination'))?.textContent || '';
+    copyText(cardNumber, copyCardButton);
+  }
+});
+$('#track-result').addEventListener('submit', (event) => {
+  if (!event.target.matches('[data-track-card-form]')) return;
+  event.preventDefault();
+  startTrackedPayment('card', $('[data-track-card-last4]', event.target).value);
 });
 
 /* FAQ accordions */
@@ -579,7 +852,7 @@ async function refreshLivePrices() {
     renderProducts();
   } catch {
     livePrices.clear();
-    for (const product of allProducts) if (isLivePriceMode(product.priceMode)) livePrices.set(product.id, { available:false });
+    for (const product of allProducts) if (isLivePriceMode(product.priceMode) || product.priceMode === 'ton-sell') livePrices.set(product.id, { available:false });
     renderProducts();
   }
 }
@@ -589,6 +862,7 @@ async function loadStore() {
   try {
     const [productData, config] = await Promise.all([api('/api/products'), api('/api/config')]);
     allProducts = Array.isArray(productData.products) ? productData.products : [];
+    siteConfig = config || {};
     renderProducts();
     await refreshLivePrices();
     if (config.supportTelegram) {

@@ -18,10 +18,13 @@ const SETTINGS_FILE = path.join(DATA_DIR, 'coinvexi-settings.json');
 const TABDEAL_CREDENTIALS_FILE = path.join(DATA_DIR, 'coinvexi-tabdeal-credentials.json');
 const PRODUCTS_FILE = path.join(DATA_DIR, 'coinvexi-products.json');
 const ORDERS_FILE = path.join(DATA_DIR, 'coinvexi-orders.json');
+const WALLETS_FILE = path.join(DATA_DIR, 'coinvexi-wallets.json');
+const WALLET_KEY_FILE = path.join(DATA_DIR, 'coinvexi-wallet.key');
 const BOOTSTRAP_TOKEN = String(process.env.ADMIN_SETUP_TOKEN || '').trim();
 const MAX_BODY_BYTES = 64 * 1024;
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const SESSION_COOKIE = 'coinvexi_admin';
+const CUSTOMER_SESSION_COOKIE = 'coinvexi_customer';
 const ORDER_STATUSES = new Set(['pending_quote', 'quoted', 'payment_pending', 'paid', 'completed', 'cancelled']);
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const TABDEAL_API_BASE_URL = (() => {
@@ -63,7 +66,11 @@ const DEFAULT_SETTINGS = {
   brand: 'COINVEXI',
   siteDomain: process.env.SITE_DOMAIN || 'vortexnett.shop',
   supportTelegram: '',
-  paymentInstructions: 'سفارش ابتدا بررسی می‌شود. مبلغ، شبکه و شیوه پرداخت را از پشتیبانی تأیید بگیر و پیش از تأیید هیچ وجهی واریز نکن.',
+  paymentInstructions: 'پس از تأیید مبلغ، پرداخت را از کیف پول یا کارت‌به‌کارت انجام بده. شارژ کارت‌به‌کارت پس از بررسی دستی مدیر به موجودی افزوده می‌شود.',
+  paymentCardNumber: '6219861417048104',
+  paymentCardHolder: 'لیلا موسوی',
+  gramDepositWalletAddress: '',
+  gramSellDiscountBps: 0,
   tabdealEnabled: false,
   fragmentPricingEnabled: true,
   adminPassHash: null,
@@ -77,6 +84,7 @@ const DEFAULT_PRODUCTS = [
   { id: 'crypto-btc', category: 'crypto', name: 'بیت‌کوین (BTC)', description: 'ثبت درخواست خرید بیت‌کوین؛ مقدار، نرخ بازار و کارمزد پس از بررسی اعلام می‌شود.', unit: 'BTC', priceMode: 'quote', priceToman: 0, minQuantity: 0.0001, maxQuantity: 1000, quantityStep: 0.0001, enabled: true },
   { id: 'crypto-eth', category: 'crypto', name: 'اتریوم (ETH)', description: 'ثبت درخواست خرید اتریوم؛ شبکه و مبلغ نهایی فقط پس از تأیید پشتیبانی معتبر است.', unit: 'ETH', priceMode: 'quote', priceToman: 0, minQuantity: 0.001, maxQuantity: 100000, quantityStep: 0.001, enabled: true },
   { id: 'crypto-ton', category: 'crypto', name: 'تون‌کوین (TON)', description: 'ثبت درخواست خرید TON؛ نرخ و نشانی شبکه پیش از پرداخت با شما هماهنگ می‌شود.', unit: 'TON', priceMode: 'quote', priceToman: 0, minQuantity: 1, maxQuantity: 1000000, quantityStep: 1, enabled: true },
+  { id: 'crypto-gram-sell', category: 'crypto', name: 'فروش گرام (تون سابق)', description: 'فروش TON بومی در شبکه TON؛ نرخ تومان در زمان درخواست قفل می‌شود و پس از تأیید دریافت به کیف پول داخلی افزوده خواهد شد.', unit: 'TON', priceMode: 'ton-sell', priceToman: 0, minQuantity: 0.01, maxQuantity: 100000, quantityStep: 0.01, enabled: true },
 ];
 
 fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
@@ -96,12 +104,51 @@ function saveJson(file, value) {
   fs.renameSync(temporary, file);
   try { fs.chmodSync(file, 0o600); } catch { /* platform may not support chmod */ }
 }
+function loadOrCreateWalletKey() {
+  try {
+    const existing = fs.readFileSync(WALLET_KEY_FILE);
+    if (existing.length !== 32) throw new Error('Stored wallet encryption key is invalid.');
+    try { fs.chmodSync(WALLET_KEY_FILE, 0o600); } catch { /* platform may not support chmod */ }
+    return existing;
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    const key = crypto.randomBytes(32);
+    try { fs.writeFileSync(WALLET_KEY_FILE, key, { mode: 0o600, flag: 'wx' }); }
+    catch (writeError) {
+      if (writeError.code !== 'EEXIST') throw writeError;
+      return loadOrCreateWalletKey();
+    }
+    try { fs.chmodSync(WALLET_KEY_FILE, 0o600); } catch { /* platform may not support chmod */ }
+    return key;
+  }
+}
+const walletEncryptionKey = loadOrCreateWalletKey();
+function encryptPrivateValue(value) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', walletEncryptionKey, iv);
+  const encrypted = Buffer.concat([cipher.update(String(value), 'utf8'), cipher.final()]);
+  return `v1:${Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString('base64url')}`;
+}
+function decryptPrivateValue(value) {
+  try {
+    const [version, encoded] = String(value || '').split(':');
+    if (version !== 'v1' || !encoded) return '';
+    const payload = Buffer.from(encoded, 'base64url');
+    if (payload.length < 29) return '';
+    const decipher = crypto.createDecipheriv('aes-256-gcm', walletEncryptionKey, payload.subarray(0, 12));
+    decipher.setAuthTag(payload.subarray(12, 28));
+    return Buffer.concat([decipher.update(payload.subarray(28)), decipher.final()]).toString('utf8');
+  } catch { return ''; }
+}
 
 let settings = { ...DEFAULT_SETTINGS, ...loadJson(SETTINGS_FILE, {}) };
 let products = loadJson(PRODUCTS_FILE, null);
 let orders = loadJson(ORDERS_FILE, []);
+let walletStore = loadJson(WALLETS_FILE, { customers: [], ledger: [], topups: [], withdrawals: [], tonSales: [] });
 if (!Array.isArray(products)) products = structuredClone(DEFAULT_PRODUCTS);
 if (!Array.isArray(orders)) orders = [];
+if (!walletStore || typeof walletStore !== 'object' || Array.isArray(walletStore)) walletStore = { customers: [], ledger: [], topups: [], withdrawals: [], tonSales: [] };
+for (const key of ['customers', 'ledger', 'topups', 'withdrawals', 'tonSales']) if (!Array.isArray(walletStore[key])) walletStore[key] = [];
 let migratedProducts = false;
 products = products.map((product) => {
   if (product?.priceMode === 'fragment-ton' && product.tonMarketSymbol) {
@@ -132,10 +179,16 @@ products = products.map((product) => {
   }
   return product;
 });
+if (!products.some((product) => product?.id === 'crypto-gram-sell')) {
+  products.push(structuredClone(DEFAULT_PRODUCTS.find((product) => product.id === 'crypto-gram-sell')));
+  migratedProducts = true;
+}
 if (!fs.existsSync(SETTINGS_FILE)) saveJson(SETTINGS_FILE, settings);
 if (!fs.existsSync(PRODUCTS_FILE) || migratedProducts) saveJson(PRODUCTS_FILE, products);
+if (!fs.existsSync(WALLETS_FILE)) saveJson(WALLETS_FILE, walletStore);
 
 const sessions = new Map();
+const customerSessions = new Map();
 const rateBuckets = new Map();
 const tabdealPriceCache = new Map();
 const customerQuotes = new Map();
@@ -166,6 +219,7 @@ setInterval(() => {
   const cutoff = Date.now() - 60 * 60 * 1000;
   for (const [key, value] of rateBuckets) if (value.start < cutoff) rateBuckets.delete(key);
   for (const [token, value] of sessions) if (value.expiresAt < Date.now()) sessions.delete(token);
+  for (const [token, value] of customerSessions) if (value.expiresAt < Date.now()) customerSessions.delete(token);
 }, 10 * 60 * 1000).unref();
 
 function newOrderCode() {
@@ -209,6 +263,14 @@ function sendJson(res, status, body, extraHeaders = {}) {
     ...extraHeaders,
   });
   res.end(encoded);
+}
+function secureTransport(req) {
+  return Boolean(req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https');
+}
+function requireSecureTransport(req, res) {
+  if (process.env.NODE_ENV !== 'production' || secureTransport(req)) return true;
+  sendJson(res, 400, { error: 'ورود، پیگیری و عملیات مالی مشتری فقط از اتصال HTTPS مجاز است.' });
+  return false;
 }
 function sendAdminHtml(res) {
   let html;
@@ -271,11 +333,178 @@ function newAdminSession(req, res) {
   const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
   res.setHeader('Set-Cookie', `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${secure}`);
 }
+function walletCookieToken(req) {
+  const match = new RegExp(`(?:^|;\\s*)${CUSTOMER_SESSION_COOKIE}=([A-Za-z0-9_-]{40,60})`).exec(req.headers.cookie || '');
+  return match?.[1] || '';
+}
+function getWalletCustomer(req) {
+  const token = walletCookieToken(req);
+  const session = token ? customerSessions.get(token) : null;
+  if (!session || session.expiresAt < Date.now()) {
+    if (token) customerSessions.delete(token);
+    return null;
+  }
+  return walletStore.customers.find((customer) => customer.id === session.customerId) || null;
+}
+function requireWalletCustomer(req, res) {
+  const customer = getWalletCustomer(req);
+  if (customer) return customer;
+  sendJson(res, 401, { error: 'برای دسترسی به کیف پول وارد حساب مشتری شو.' });
+  return null;
+}
+function newWalletSession(req, res, customer) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  customerSessions.set(token, { customerId: customer.id, expiresAt: Date.now() + SESSION_TTL_MS });
+  const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `${CUSTOMER_SESSION_COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${secure}`);
+}
+function clearWalletSession(req, res) {
+  const token = walletCookieToken(req);
+  if (token) customerSessions.delete(token);
+  const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `${CUSTOMER_SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}`);
+}
+function normalizeWalletUsername(value) {
+  const display = cleanText(value, 32).normalize('NFKC');
+  return /^[A-Za-z0-9_.-]{4,32}$/.test(display) ? { normalized: display.toLowerCase(), display } : null;
+}
+function walletBalance(customer) {
+  return Number.isSafeInteger(customer?.balanceToman) && customer.balanceToman >= 0 ? customer.balanceToman : 0;
+}
+function walletAvailableBalance(customer) {
+  const reserved = walletStore.withdrawals
+    .filter((request) => request.customerId === customer.id && request.status === 'pending')
+    .reduce((sum, request) => sum + (Number.isSafeInteger(request.amountToman) ? request.amountToman : 0), 0);
+  return Math.max(0, walletBalance(customer) - reserved);
+}
+function walletProfile(customer) {
+  return { authenticated: true, username: customer.displayUsername, balanceToman: walletBalance(customer), availableToman: walletAvailableBalance(customer) };
+}
+function saveWallets() { saveJson(WALLETS_FILE, walletStore); }
+function normalizeDigits(value) {
+  return String(value ?? '')
+    .replace(/[۰-۹]/g, (digit) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))
+    .replace(/[٠-٩]/g, (digit) => '٠١٢٣٤٥٦٧٨٩'.indexOf(digit));
+}
+function parseTomanAmount(value, minimum = 1, maximum = 1_000_000_000_000) {
+  const normalized = normalizeDigits(value).replace(/[٬,\s]/g, '').trim();
+  const amount = /^\d+$/.test(normalized) ? Number(normalized) : NaN;
+  return Number.isSafeInteger(amount) && amount >= minimum && amount <= maximum ? amount : null;
+}
+function normalizeBankCardNumber(value) {
+  return normalizeDigits(value).replace(/[\s-]/g, '');
+}
+function validBankCardNumber(value) {
+  const card = normalizeBankCardNumber(value);
+  if (!/^\d{16}$/.test(card)) return false;
+  let sum = 0;
+  for (let index = 0; index < card.length; index += 1) {
+    let digit = Number(card[card.length - 1 - index]);
+    if (index % 2 === 1) { digit *= 2; if (digit > 9) digit -= 9; }
+    sum += digit;
+  }
+  return sum % 10 === 0;
+}
+function normalizeCardLast4(value) {
+  const last4 = normalizeDigits(value).replace(/[\s-]/g, '');
+  return /^\d{4}$/.test(last4) ? last4 : '';
+}
+function maskBankCardNumber(value) {
+  const card = normalizeBankCardNumber(value);
+  return card.length === 16 ? `${card.slice(0, 4)} **** **** ${card.slice(-4)}` : '';
+}
+function newWalletRequestId(prefix) {
+  return `${prefix}-${crypto.randomBytes(7).toString('hex').toUpperCase()}`;
+}
+function walletLedgerEntry(customer, deltaToman, type, referenceId, description) {
+  const existing = walletStore.ledger.find((entry) => entry.referenceId === referenceId && entry.type === type);
+  if (existing) return existing;
+  const current = walletBalance(customer);
+  const next = current + deltaToman;
+  if (!Number.isSafeInteger(deltaToman) || deltaToman === 0 || !Number.isSafeInteger(next) || next < 0 || next > 1_000_000_000_000) {
+    const error = new Error('موجودی کیف پول یا مبلغ تراکنش خارج از محدودهٔ مجاز است.');
+    error.status = 409;
+    throw error;
+  }
+  customer.balanceToman = next;
+  const entry = {
+    id: newWalletRequestId('WL'), customerId: customer.id, referenceId, type, deltaToman,
+    balanceAfterToman: next, description: cleanText(description, 160), createdAt: nowIso(),
+  };
+  walletStore.ledger.unshift(entry);
+  return entry;
+}
+function customerForWalletRequest(request) {
+  return walletStore.customers.find((customer) => customer.id === request.customerId) || null;
+}
+function publicWalletLedgerEntry(entry) {
+  return { id: entry.id, type: entry.type, referenceId: entry.referenceId, deltaToman: entry.deltaToman, balanceAfterToman: entry.balanceAfterToman, description: entry.description, createdAt: entry.createdAt };
+}
+function publicTopup(request) {
+  return { id: request.id, amountToman: request.amountToman, cardLast4: request.cardLast4, status: request.status, adminMessage: request.adminMessage || '', createdAt: request.createdAt, updatedAt: request.updatedAt };
+}
+function publicWithdrawal(request) {
+  return { id: request.id, amountToman: request.amountToman, cardNumberMasked: maskBankCardNumber(decryptPrivateValue(request.cardNumberEncrypted)), cardHolderName: request.cardHolderName, status: request.status, adminMessage: request.adminMessage || '', createdAt: request.createdAt, updatedAt: request.updatedAt };
+}
+function publicTonSale(request) {
+  return {
+    id: request.id, tonQuantity: request.tonQuantity, receivedTon: request.receivedTon ?? null,
+    marketRateToman: request.marketRateToman, payoutRateToman: request.payoutRateToman,
+    lockedValueToman: request.lockedValueToman, creditedValueToman: request.creditedValueToman ?? null,
+    marketSymbol: request.marketSymbol, lockedAt: request.lockedAt, lastTradeAt: request.lastTradeAt,
+    depositAddress: request.depositAddress, transactionHash: request.transactionHash || '',
+    status: request.status, adminMessage: request.adminMessage || '', createdAt: request.createdAt, updatedAt: request.updatedAt,
+  };
+}
+function adminTopup(request) {
+  return { ...publicTopup(request), customerUsername: customerForWalletRequest(request)?.displayUsername || '' };
+}
+function adminWithdrawal(request) {
+  return { ...publicWithdrawal(request), customerUsername: customerForWalletRequest(request)?.displayUsername || '', cardNumber: decryptPrivateValue(request.cardNumberEncrypted) };
+}
+function adminTonSale(request) {
+  return { ...publicTonSale(request), customerUsername: customerForWalletRequest(request)?.displayUsername || '' };
+}
+function customerWalletSummary(customer) {
+  const linkedOrders = orders.filter((order) => order.customerId === customer.id).slice(0, 100).map((order) => ({
+    code: order.code, productName: order.productName, quantity: order.quantity, unit: order.unit,
+    totalToman: order.totalToman, status: order.status, paymentMethod: order.paymentMethod || '',
+    paymentCardLast4: order.paymentCardLast4 || '', adminMessage: order.adminMessage || '', createdAt: order.createdAt,
+  }));
+  return {
+    ...walletProfile(customer),
+    ledger: walletStore.ledger.filter((entry) => entry.customerId === customer.id).slice(0, 50).map(publicWalletLedgerEntry),
+    topups: walletStore.topups.filter((request) => request.customerId === customer.id).slice(0, 50).map(publicTopup),
+    withdrawals: walletStore.withdrawals.filter((request) => request.customerId === customer.id).slice(0, 50).map(publicWithdrawal),
+    tonSales: walletStore.tonSales.filter((request) => request.customerId === customer.id).slice(0, 50).map(publicTonSale),
+    orders: linkedOrders,
+  };
+}
+function tonAddressChecksum(data) {
+  let crc = 0;
+  for (const byte of data) {
+    crc ^= byte << 8;
+    for (let bit = 0; bit < 8; bit += 1) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+  }
+  return crc;
+}
+function validTonAddress(value) {
+  const address = cleanText(value, 160);
+  if (/^(?:0|-1):[0-9A-Fa-f]{64}$/.test(address)) return true;
+  if (!/^[A-Za-z0-9+/_-]{48}$/.test(address)) return false;
+  const decoded = Buffer.from(address.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+  if (decoded.length !== 36) return false;
+  const tag = decoded[0] & 0x7f;
+  const workchain = decoded.readInt8(1);
+  if ((decoded[0] & 0x80) !== 0 || ![0x11, 0x51].includes(tag) || ![0, -1].includes(workchain)) return false;
+  return decoded.readUInt16BE(34) === tonAddressChecksum(decoded.subarray(0, 34));
+}
 function publicProduct(product) {
   const { id, category, name, description, unit, priceMode, minQuantity, maxQuantity, quantityStep, enabled } = product;
   const publicData = { id, category, name, description, unit, priceMode, priceToman: priceMode === 'fixed' ? product.priceToman : 0, minQuantity, maxQuantity, quantityStep, enabled };
   if (priceMode === 'tabdeal') publicData.networks = (Array.isArray(product.networks) ? product.networks : []).map(({ id: networkId, name: networkName, feeToman }) => ({ id: networkId, name: networkName, feeToman }));
   if (priceMode === 'fragment-ton') publicData.fragmentProduct = product.fragmentProduct;
+  if (priceMode === 'ton-sell') publicData.marketQuote = 'TONIRT';
   return publicData;
 }
 function adminProduct(product) {
@@ -291,6 +520,9 @@ function publicOrder(order) {
     status: order.status,
     totalToman: order.totalToman,
     adminMessage: order.adminMessage || '',
+    paymentMethod: order.paymentMethod || '',
+    paymentCardLast4: order.paymentCardLast4 || '',
+    refunded: order.refunded === true,
     createdAt: order.createdAt,
   };
   if (order.networkName && !order.quoteAdjusted) {
@@ -302,8 +534,9 @@ function publicOrder(order) {
   return safeOrder;
 }
 function adminOrder(order) {
-  const { trackingSecretHash, ...safeOrder } = order;
-  return safeOrder;
+  const { trackingSecretHash, customerId, ...safeOrder } = order;
+  const customer = walletStore.customers.find((item) => item.id === customerId);
+  return { ...safeOrder, customerUsername: customer?.displayUsername || '' };
 }
 function parseNetworks(value) {
   if (value !== undefined && !Array.isArray(value)) return { error: 'فهرست شبکه‌ها معتبر نیست.' };
@@ -335,9 +568,11 @@ function parseProduct(body, existing = null) {
   if (name.length < 2) return { error: 'نام محصول باید حداقل ۲ حرف باشد.' };
   const id = existing?.id || cleanText(body.id, 50) || `p_${crypto.randomBytes(6).toString('hex')}`;
   if (!/^[A-Za-z0-9_-]{3,50}$/.test(id)) return { error: 'شناسه محصول باید ۳ تا ۵۰ حرف انگلیسی، عدد، خط تیره یا زیرخط باشد.' };
-  const priceMode = ['quote', 'fixed', 'tabdeal', 'telegram-ton', 'fragment-ton'].includes(body.priceMode) ? body.priceMode : '';
+  const priceMode = ['quote', 'fixed', 'tabdeal', 'telegram-ton', 'fragment-ton', 'ton-sell'].includes(body.priceMode) ? body.priceMode : '';
   if (!priceMode) return { error: 'مدل قیمت معتبر نیست.' };
   if (priceMode === 'tabdeal' && category !== 'crypto') return { error: 'نرخ زنده Tabdeal فقط برای محصول رمزارز قابل استفاده است.' };
+  if (priceMode === 'ton-sell' && category !== 'crypto') return { error: 'فروش TON فقط در دستهٔ رمزارز قابل استفاده است.' };
+  if (priceMode === 'ton-sell' && id !== 'crypto-gram-sell') return { error: 'شناسهٔ محصول فروش TON ثابت است و امکان ساخت نمونهٔ تکراری ندارد.' };
   if (['telegram-ton', 'fragment-ton'].includes(priceMode) && category !== 'telegram') return { error: 'قیمت‌گذاری TON/Fragment فقط برای خدمات تلگرام قابل استفاده است.' };
   const priceToman = priceMode === 'fixed' ? Math.round(Number(body.priceToman)) : 0;
   if (priceMode === 'fixed' && (!Number.isFinite(priceToman) || priceToman < 1 || priceToman > 1_000_000_000_000))
@@ -376,6 +611,9 @@ function parseProduct(body, existing = null) {
       return { error: 'افزایش نرخ فروش باید بین ۰٫۰۱ تا ۵۰۰ درصد و با دقت حداکثر دو رقم اعشار باشد.' };
     markupBps = Math.round(markupPercent * 100);
     if (networkResult.networks.length === 0) return { error: 'برای نرخ زنده، دست‌کم یک شبکه و هزینه انتقال آن را تعریف کن.' };
+  } else if (priceMode === 'ton-sell') {
+    if (unit.toUpperCase() !== 'TON') return { error: 'نماد محصول فروش گرام باید TON باشد.' };
+    marketSymbol = 'TONIRT';
   } else if (priceMode === 'telegram-ton') {
     tonMarketSymbol = cleanText(body.tonMarketSymbol, 30).toUpperCase();
     if (!/^[A-Z0-9_]{3,30}$/.test(tonMarketSymbol)) return { error: 'بازار فعال TON/IRT را از فهرست بازارها انتخاب کن.' };
@@ -443,6 +681,8 @@ function getPublicConfig() {
     siteDomain: cleanText(settings.siteDomain || process.env.SITE_DOMAIN || 'vortexnett.shop', 100),
     supportTelegram: cleanText(settings.supportTelegram, 40),
     paymentInstructions: cleanText(settings.paymentInstructions, 800),
+    paymentCardNumber: normalizeBankCardNumber(settings.paymentCardNumber),
+    paymentCardHolder: cleanText(settings.paymentCardHolder, 80),
   };
 }
 function quotePrice(raw) {
@@ -643,6 +883,30 @@ function calculateTelegramTonAmounts(product, quantity, trade) {
   const totalToman = (unitPriceToman * quantityScaled + DECIMAL_SCALE / 2n) / DECIMAL_SCALE;
   if (totalToman < 1n || totalToman > 1_000_000_000_000n) return null;
   return { sellUnitRateToman: String(unitPriceToman), subtotalToman: Number(totalToman), totalToman: Number(totalToman) };
+}
+function calculateTonSellAmounts(quantity, trade, discountBps = 0) {
+  const quantityScaled = parseScaledDecimal(quantity);
+  if (!quantityScaled || quantityScaled <= 0n || !trade?.priceScaled) return null;
+  const discount = Math.max(0, Math.min(9000, Math.round(Number(discountBps) || 0)));
+  const payoutRateScaled = roundPercent(trade.priceScaled, -discount);
+  const totalScaled = (payoutRateScaled * quantityScaled + DECIMAL_SCALE / 2n) / DECIMAL_SCALE;
+  const totalToman = roundScaledToInteger(totalScaled);
+  if (payoutRateScaled <= 0n || totalToman < 1n || totalToman > 1_000_000_000_000n) return null;
+  return {
+    marketRateToman: scaledDecimalString(trade.priceScaled),
+    payoutRateToman: scaledDecimalString(payoutRateScaled),
+    totalToman: Number(totalToman),
+    lastTradeAt: trade.time,
+    marketSymbol: trade.marketSymbol,
+  };
+}
+function calculateTonSaleCredit(receivedTon, payoutRateToman) {
+  const quantityScaled = parseScaledDecimal(receivedTon);
+  const rateScaled = parseScaledDecimal(payoutRateToman);
+  if (!quantityScaled || quantityScaled <= 0n || !rateScaled || rateScaled <= 0n) return null;
+  const totalScaled = (quantityScaled * rateScaled + DECIMAL_SCALE / 2n) / DECIMAL_SCALE;
+  const totalToman = roundScaledToInteger(totalScaled);
+  return totalToman >= 1n && totalToman <= 1_000_000_000_000n ? Number(totalToman) : null;
 }
 function fragmentPriceCost(product, quantity, prices, currency) {
   const ton = currency === 'TON';
@@ -862,18 +1126,146 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url || '/', 'http://coinvexi.local');
     const pathname = decodeURIComponent(url.pathname);
+    const secureAppRoute = pathname.startsWith('/api/wallet/')
+      || pathname.startsWith('/api/admin/')
+      || pathname === '/admin' || pathname === '/admin/'
+      || (pathname === '/api/orders' && req.method === 'POST')
+      || pathname === '/api/orders/track'
+      || /^\/api\/orders\/CX-[A-Z2-9]{10}\/payment$/.test(pathname);
+    if (secureAppRoute && !requireSecureTransport(req, res)) return;
     if (req.method === 'GET' && (pathname === '/admin' || pathname === '/admin/')) return sendAdminHtml(res);
     if (req.method === 'GET' && pathname === '/healthz') return sendJson(res, 200, { ok: true, brand: 'COINVEXI' });
     if (req.method === 'GET' && pathname === '/api/config') return sendJson(res, 200, getPublicConfig());
+    if (req.method === 'GET' && pathname === '/api/wallet/session') {
+      const customer = getWalletCustomer(req);
+      return sendJson(res, 200, customer ? customerWalletSummary(customer) : { authenticated: false });
+    }
+    if (req.method === 'POST' && pathname === '/api/wallet/register') {
+      if (rateLimited(`wallet-register:${clientIp(req)}`, 5, 60 * 60 * 1000)) return sendJson(res, 429, { error: 'تعداد تلاش‌های ثبت‌نام زیاد است؛ کمی بعد دوباره امتحان کن.' });
+      const body = await readBody(req);
+      const username = normalizeWalletUsername(body.username);
+      const password = String(body.password || '');
+      if (!username) return sendJson(res, 400, { error: 'نام کاربری باید ۴ تا ۳۲ حرف انگلیسی، عدد، نقطه، زیرخط یا خط تیره باشد.' });
+      if (password.length < 12 || password.length > 128) return sendJson(res, 400, { error: 'رمز عبور باید بین ۱۲ تا ۱۲۸ نویسه باشد.' });
+      if (walletStore.customers.some((customer) => customer.usernameNormalized === username.normalized)) return sendJson(res, 409, { error: 'این نام کاربری قبلاً ثبت شده است.' });
+      const customer = {
+        id: newWalletRequestId('CU'), usernameNormalized: username.normalized, displayUsername: username.display,
+        passwordHash: hashPassword(password), balanceToman: 0, createdAt: nowIso(),
+      };
+      walletStore.customers.unshift(customer);
+      saveWallets();
+      newWalletSession(req, res, customer);
+      return sendJson(res, 201, customerWalletSummary(customer));
+    }
+    if (req.method === 'POST' && pathname === '/api/wallet/login') {
+      if (rateLimited(`wallet-login:${clientIp(req)}`, 10, 15 * 60 * 1000)) return sendJson(res, 429, { error: 'تلاش‌های ورود زیاد است؛ کمی بعد دوباره تلاش کن.' });
+      const body = await readBody(req);
+      const username = normalizeWalletUsername(body.username);
+      const customer = username ? walletStore.customers.find((item) => item.usernameNormalized === username.normalized) : null;
+      if (!customer || !verifyPassword(String(body.password || ''), customer.passwordHash)) return sendJson(res, 401, { error: 'نام کاربری یا رمز عبور نادرست است.' });
+      newWalletSession(req, res, customer);
+      return sendJson(res, 200, customerWalletSummary(customer));
+    }
+    if (req.method === 'POST' && pathname === '/api/wallet/logout') {
+      clearWalletSession(req, res);
+      return sendJson(res, 200, { ok: true });
+    }
     if (req.method === 'GET' && pathname === '/api/products') {
-      const publicProducts = products.filter((product) => product.enabled).map(publicProduct);
+      const publicProducts = products.filter((product) => product.enabled
+        && (product.priceMode !== 'ton-sell' || (validTonAddress(settings.gramDepositWalletAddress) && settings.tabdealEnabled))).map(publicProduct);
       return sendJson(res, 200, { products: publicProducts });
+    }
+    if (req.method === 'POST' && pathname === '/api/wallet/topups') {
+      const customer = requireWalletCustomer(req, res);
+      if (!customer) return;
+      if (rateLimited(`wallet-topup:${customer.id}`, 8, 60 * 60 * 1000)) return sendJson(res, 429, { error: 'درخواست‌های شارژ زیادی ثبت شده؛ کمی بعد دوباره تلاش کن.' });
+      const body = await readBody(req);
+      const amountToman = parseTomanAmount(body.amountToman);
+      const cardLast4 = normalizeCardLast4(body.cardLast4);
+      if (!amountToman) return sendJson(res, 400, { error: 'مبلغ شارژ باید عدد صحیحی بین ۱ تا ۱٬۰۰۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان باشد.' });
+      if (!cardLast4) return sendJson(res, 400, { error: 'فقط چهار رقم پایانی کارت مبدأ را وارد کن.' });
+      const request = {
+        id: newWalletRequestId('TU'), customerId: customer.id, amountToman, cardLast4,
+        status: 'pending', adminMessage: '', createdAt: nowIso(), updatedAt: nowIso(),
+      };
+      walletStore.topups.unshift(request);
+      saveWallets();
+      return sendJson(res, 201, {
+        topup: publicTopup(request), paymentCardNumber: normalizeBankCardNumber(settings.paymentCardNumber),
+        paymentCardHolder: cleanText(settings.paymentCardHolder, 80),
+        message: 'درخواست ثبت شد؛ موجودی فقط پس از تطبیق و تأیید دستی واریز در انتظار می‌ماند.',
+      });
+    }
+    if (req.method === 'POST' && pathname === '/api/wallet/withdrawals') {
+      const customer = requireWalletCustomer(req, res);
+      if (!customer) return;
+      if (rateLimited(`wallet-withdrawal:${customer.id}`, 5, 60 * 60 * 1000)) return sendJson(res, 429, { error: 'درخواست‌های برداشت زیادی ثبت شده؛ کمی بعد دوباره تلاش کن.' });
+      const body = await readBody(req);
+      const amountToman = parseTomanAmount(body.amountToman);
+      const cardNumber = normalizeBankCardNumber(body.cardNumber);
+      const cardHolderName = cleanText(body.cardHolderName, 80);
+      if (!amountToman) return sendJson(res, 400, { error: 'مبلغ برداشت باید عدد صحیحی بین ۱ تا ۱٬۰۰۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان باشد.' });
+      if (!validBankCardNumber(cardNumber)) return sendJson(res, 400, { error: 'شماره کارت معتبر ۱۶ رقمی وارد کن.' });
+      if (cardHolderName.length < 3) return sendJson(res, 400, { error: 'نام دارنده کارت را کامل وارد کن.' });
+      if (amountToman > walletAvailableBalance(customer)) return sendJson(res, 409, { error: 'موجودی قابل برداشت برای این مبلغ کافی نیست.' });
+      const request = {
+        id: newWalletRequestId('WD'), customerId: customer.id, amountToman,
+        cardNumberEncrypted: encryptPrivateValue(cardNumber), cardHolderName,
+        status: 'pending', adminMessage: '', createdAt: nowIso(), updatedAt: nowIso(),
+      };
+      walletStore.withdrawals.unshift(request);
+      saveWallets();
+      return sendJson(res, 201, { withdrawal: publicWithdrawal(request), wallet: walletProfile(customer), message: 'درخواست برداشت برای بررسی مدیر ثبت شد؛ مبلغ تا تعیین وضعیت رزرو است.' });
+    }
+    if (req.method === 'POST' && pathname === '/api/wallet/ton-sales') {
+      const customer = requireWalletCustomer(req, res);
+      if (!customer) return;
+      if (rateLimited(`wallet-ton-sale:${customer.id}`, 8, 60 * 60 * 1000)) return sendJson(res, 429, { error: 'درخواست‌های فروش TON زیادی ثبت شده؛ کمی بعد دوباره تلاش کن.' });
+      const body = await readBody(req);
+      const product = productById('crypto-gram-sell');
+      if (!product?.enabled || !validTonAddress(settings.gramDepositWalletAddress)) return sendJson(res, 503, { error: 'فروش TON فعلاً غیرفعال است یا نشانی دریافت معتبر تنظیم نشده.' });
+      if (!settings.tabdealEnabled) return sendJson(res, 503, { error: 'نرخ بازار TON در تنظیمات مدیریت غیرفعال است.' });
+      const tonQuantity = quantityForProduct(product, body.tonQuantity ?? body.quantity);
+      if (tonQuantity === null) return sendJson(res, 400, { error: 'مقدار TON با بازه و گام مجاز سازگار نیست.' });
+      const trade = await getAvailableTabdealTrade('TON', 'TONIRT');
+      const amounts = calculateTonSellAmounts(tonQuantity, trade, settings.gramSellDiscountBps);
+      if (!amounts) return sendJson(res, 400, { error: 'مبلغ محاسبه‌شده خارج از محدوده مجاز است.' });
+      const timestamp = nowIso();
+      const request = {
+        id: newWalletRequestId('TS'), customerId: customer.id, tonQuantity,
+        marketRateToman: amounts.marketRateToman, payoutRateToman: amounts.payoutRateToman,
+        discountBps: Math.max(0, Math.min(9000, Math.round(Number(settings.gramSellDiscountBps) || 0))),
+        lockedValueToman: amounts.totalToman, creditedValueToman: null, receivedTon: null,
+        marketSymbol: amounts.marketSymbol, lastTradeAt: new Date(amounts.lastTradeAt).toISOString(),
+        lockedAt: timestamp, depositAddress: cleanText(settings.gramDepositWalletAddress, 160),
+        transactionHash: '', status: 'pending_deposit', adminMessage: '', createdAt: timestamp, updatedAt: timestamp,
+      };
+      walletStore.tonSales.unshift(request);
+      saveWallets();
+      return sendJson(res, 201, { sale: publicTonSale(request), message: 'نرخ این درخواست بدون انقضا قفل شد؛ انتقال و تأیید دریافت TON به‌صورت دستی انجام می‌شود.' });
+    }
+    const tonSaleReportMatch = /^\/api\/wallet\/ton-sales\/([A-Z0-9-]{8,40})\/report$/.exec(pathname);
+    if (tonSaleReportMatch && req.method === 'POST') {
+      const customer = requireWalletCustomer(req, res);
+      if (!customer) return;
+      const request = walletStore.tonSales.find((item) => item.id === tonSaleReportMatch[1] && item.customerId === customer.id);
+      if (!request) return sendJson(res, 404, { error: 'درخواست فروش پیدا نشد.' });
+      if (request.status !== 'pending_deposit' && request.status !== 'deposit_reported') return sendJson(res, 409, { error: 'وضعیت این درخواست اجازه ثبت یا تغییر شناسه تراکنش را نمی‌دهد.' });
+      const body = await readBody(req);
+      const transactionHash = cleanText(body.transactionHash, 180);
+      if (!/^[A-Za-z0-9_+=:-]{16,180}$/.test(transactionHash)) return sendJson(res, 400, { error: 'شناسه/هش تراکنش TON معتبر نیست.' });
+      request.transactionHash = transactionHash;
+      request.status = 'deposit_reported';
+      request.updatedAt = nowIso();
+      saveWallets();
+      return sendJson(res, 200, { sale: publicTonSale(request) });
     }
     if (req.method === 'GET' && pathname === '/api/prices') {
       if (rateLimited(`prices:${clientIp(req)}`, 120, 15 * 60 * 1000)) return sendJson(res, 429, { error: 'تعداد درخواست‌های نرخ زیاد است؛ کمی بعد دوباره تلاش کن.' });
       const liveProducts = products.filter((product) => product.enabled
-        && ((['tabdeal', 'telegram-ton'].includes(product.priceMode) && settings.tabdealEnabled)
-          || (product.priceMode === 'fragment-ton' && settings.fragmentPricingEnabled)));
+        && ((['tabdeal', 'telegram-ton', 'ton-sell'].includes(product.priceMode) && settings.tabdealEnabled)
+          || (product.priceMode === 'fragment-ton' && settings.fragmentPricingEnabled))
+        && (product.priceMode !== 'ton-sell' || validTonAddress(settings.gramDepositWalletAddress)));
       const prices = await Promise.all(liveProducts.map(async (product) => {
         try {
           if (product.priceMode === 'fragment-ton') {
@@ -886,6 +1278,13 @@ const server = http.createServer(async (req, res) => {
             return product.fragmentProduct === 'premium'
               ? { ...common, startingPriceToman: amounts.totalToman, startingMonths: startingQuantity }
               : { ...common, sellUnitRateToman: amounts.sellUnitRateToman };
+          }
+          if (product.priceMode === 'ton-sell') {
+            const trade = await getAvailableTabdealTrade('TON', 'TONIRT');
+            const amounts = calculateTonSellAmounts(1, trade, settings.gramSellDiscountBps);
+            return amounts
+              ? { productId: product.id, available: true, sellUnitRateToman: amounts.payoutRateToman, lastTradeAt: new Date(trade.time).toISOString() }
+              : { productId: product.id, available: false };
           }
           const trade = await getProductTabdealTrade(product);
           if (product.priceMode === 'telegram-ton') {
@@ -936,6 +1335,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       const product = productById(body.productId);
       if (!product || !product.enabled) return sendJson(res, 404, { error: 'این محصول دیگر فعال نیست؛ فهرست را تازه کن.' });
+      if (product.priceMode === 'ton-sell') return sendJson(res, 400, { error: 'برای ثبت فروش TON از فرم کیف پول استفاده کن.' });
       const quantity = quantityForProduct(product, body.quantity ?? product.minQuantity);
       if (quantity === null) return sendJson(res, 400, { error: 'مقدار واردشده با بازه مجاز محصول سازگار نیست.' });
       if (!fragmentQuantityValid(product, quantity)) return sendJson(res, 400, { error: product.fragmentProduct === 'premium'
@@ -996,6 +1396,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { error: 'مبلغ این سفارش از سقف مجاز سامانه بیشتر است؛ مقدار کمتری وارد کن یا با پشتیبانی تماس بگیر.' });
       const order = {
         code: newOrderCode(),
+        customerId: getWalletCustomer(req)?.id || '',
         productId: product.id,
         productName: product.name,
         category: product.category,
@@ -1060,6 +1461,65 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 201, responseBody);
     }
 
+    const orderPaymentMatch = /^\/api\/orders\/(CX-[A-Z2-9]{10})\/payment$/.exec(pathname);
+    if (orderPaymentMatch && req.method === 'POST') {
+      if (rateLimited(`order-payment:${clientIp(req)}`, 20, 15 * 60 * 1000)) return sendJson(res, 429, { error: 'تعداد تلاش‌های پرداخت زیاد است؛ کمی بعد دوباره تلاش کن.' });
+      const customer = requireWalletCustomer(req, res);
+      if (!customer) return;
+      const order = findOrder(orderPaymentMatch[1]);
+      if (!order) return sendJson(res, 404, { error: 'سفارش پیدا نشد.' });
+      const body = await readBody(req);
+      const method = String(body.method || '');
+      if (!['wallet', 'card'].includes(method)) return sendJson(res, 400, { error: 'روش پرداخت معتبر نیست.' });
+      const cardLast4 = method === 'card' ? normalizeCardLast4(body.cardLast4) : '';
+      if (method === 'card' && !cardLast4) return sendJson(res, 400, { error: 'برای تطبیق پرداخت، چهار رقم پایانی کارت مبدأ را وارد کن.' });
+      if (order.customerId && order.customerId !== customer.id) return sendJson(res, 404, { error: 'سفارشی با این کد و حساب پیدا نشد.' });
+      if (!order.customerId) {
+        const secret = String(body.secret || '').trim();
+        if (secret.length < 16 || secret.length > 80 || !secureEqualText(sha256(secret), order.trackingSecretHash))
+          return sendJson(res, 404, { error: 'برای اتصال سفارش مهمان به حساب، کد و رمز پیگیری لازم است.' });
+      }
+      if (['paid', 'completed'].includes(order.status)) {
+        if (method === 'wallet' && order.paymentMethod === 'wallet' && order.customerId === customer.id && !order.refunded)
+          return sendJson(res, 200, { ok: true, order: publicOrder(order), wallet: walletProfile(customer), alreadyPaid: true });
+        return sendJson(res, 409, { error: 'این سفارش قبلاً پرداخت یا تکمیل شده است.' });
+      }
+      if (!['quoted', 'payment_pending'].includes(order.status) || !Number.isSafeInteger(order.totalToman) || order.totalToman < 1)
+        return sendJson(res, 409, { error: 'پرداخت پس از اعلام مبلغ و آماده‌شدن سفارش توسط مدیریت فعال می‌شود.' });
+      if (order.refunded) return sendJson(res, 409, { error: 'سفارش بازپرداخت شده و امکان پرداخت دوباره ندارد.' });
+      if (order.status === 'payment_pending' && order.paymentMethod === 'card' && method === 'wallet')
+        return sendJson(res, 409, { error: 'پرداخت کارت‌به‌کارت این سفارش گزارش شده و در انتظار تطبیق مدیر است؛ برای تغییر روش با پشتیبانی هماهنگ کن.' });
+      order.customerId = customer.id;
+      if (method === 'wallet') {
+        const existingEntry = walletStore.ledger.find((entry) => entry.referenceId === order.code && entry.type === 'order_payment');
+        if (!existingEntry && walletAvailableBalance(customer) < order.totalToman) return sendJson(res, 409, { error: 'موجودی قابل استفاده کافی نیست؛ کیف پول را شارژ کن یا پرداخت کارت‌به‌کارت را انتخاب کن.' });
+        walletLedgerEntry(customer, -order.totalToman, 'order_payment', order.code, `پرداخت سفارش ${order.code}`);
+        saveWallets();
+        order.paymentMethod = 'wallet';
+        order.paymentCardLast4 = '';
+        order.status = 'paid';
+        order.paidAt = order.paidAt || nowIso();
+        order.paymentVerifiedAt = order.paidAt;
+        order.updatedAt = nowIso();
+        saveOrders();
+        return sendJson(res, 200, { ok: true, order: publicOrder(order), wallet: walletProfile(customer) });
+      }
+      if (walletStore.ledger.some((entry) => entry.referenceId === order.code && entry.type === 'order_payment'))
+        return sendJson(res, 409, { error: 'این سفارش قبلاً از کیف پول پرداخت شده است.' });
+      order.paymentMethod = 'card';
+      order.paymentCardLast4 = cardLast4;
+      order.paymentReportedAt = nowIso();
+      order.status = 'payment_pending';
+      order.updatedAt = nowIso();
+      saveOrders();
+      return sendJson(res, 200, {
+        ok: true, order: publicOrder(order),
+        paymentCardNumber: normalizeBankCardNumber(settings.paymentCardNumber),
+        paymentCardHolder: cleanText(settings.paymentCardHolder, 80),
+        message: 'پرداخت کارت‌به‌کارت تا تأیید دستی مدیر در انتظار می‌ماند.',
+      });
+    }
+
     if (req.method === 'POST' && pathname === '/api/orders/track') {
       if (rateLimited(`track:${clientIp(req)}`, 30, 15 * 60 * 1000)) return sendJson(res, 429, { error: 'تعداد تلاش‌ها زیاد است؛ کمی بعد دوباره تلاش کن.' });
       const body = await readBody(req);
@@ -1104,6 +1564,86 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname.startsWith('/api/admin/')) {
       if (!requireAdmin(req, res)) return;
+      if (pathname === '/api/admin/wallet/requests' && req.method === 'GET') {
+        return sendJson(res, 200, {
+          topups: walletStore.topups.slice(0, 300).map(adminTopup),
+          withdrawals: walletStore.withdrawals.slice(0, 300).map(adminWithdrawal),
+          tonSales: walletStore.tonSales.slice(0, 300).map(adminTonSale),
+        });
+      }
+      const topupAdminMatch = /^\/api\/admin\/wallet\/topups\/([A-Z0-9-]{8,40})\/update$/.exec(pathname);
+      if (topupAdminMatch && req.method === 'POST') {
+        const request = walletStore.topups.find((item) => item.id === topupAdminMatch[1]);
+        if (!request) return sendJson(res, 404, { error: 'درخواست شارژ پیدا نشد.' });
+        const body = await readBody(req);
+        const status = String(body.status || '');
+        if (!['approved', 'rejected'].includes(status)) return sendJson(res, 400, { error: 'وضعیت شارژ معتبر نیست.' });
+        if (request.status !== 'pending') {
+          if (request.status === status) return sendJson(res, 200, { ok: true, topup: adminTopup(request) });
+          return sendJson(res, 409, { error: 'این درخواست شارژ قبلاً تعیین تکلیف شده است.' });
+        }
+        const customer = customerForWalletRequest(request);
+        if (!customer) return sendJson(res, 409, { error: 'حساب مشتری این درخواست پیدا نشد.' });
+        if (status === 'approved') walletLedgerEntry(customer, request.amountToman, 'wallet_topup', request.id, `شارژ کیف پول ${request.id}`);
+        request.adminMessage = cleanText(body.adminMessage, 1000);
+        request.status = status;
+        request.updatedAt = nowIso();
+        saveWallets();
+        return sendJson(res, 200, { ok: true, topup: adminTopup(request) });
+      }
+      const withdrawalAdminMatch = /^\/api\/admin\/wallet\/withdrawals\/([A-Z0-9-]{8,40})\/update$/.exec(pathname);
+      if (withdrawalAdminMatch && req.method === 'POST') {
+        const request = walletStore.withdrawals.find((item) => item.id === withdrawalAdminMatch[1]);
+        if (!request) return sendJson(res, 404, { error: 'درخواست برداشت پیدا نشد.' });
+        const body = await readBody(req);
+        const status = String(body.status || '');
+        if (!['paid', 'rejected'].includes(status)) return sendJson(res, 400, { error: 'وضعیت برداشت معتبر نیست.' });
+        if (request.status !== 'pending') {
+          if (request.status === status) return sendJson(res, 200, { ok: true, withdrawal: adminWithdrawal(request) });
+          return sendJson(res, 409, { error: 'این درخواست برداشت قبلاً تعیین تکلیف شده است.' });
+        }
+        const customer = customerForWalletRequest(request);
+        if (!customer) return sendJson(res, 409, { error: 'حساب مشتری این درخواست پیدا نشد.' });
+        if (status === 'paid') {
+          if (walletBalance(customer) < request.amountToman) return sendJson(res, 409, { error: 'موجودی ثبت‌شده برای تکمیل برداشت کافی نیست.' });
+          walletLedgerEntry(customer, -request.amountToman, 'wallet_withdrawal', request.id, `برداشت کیف پول ${request.id}`);
+        }
+        request.adminMessage = cleanText(body.adminMessage, 1000);
+        request.status = status;
+        request.updatedAt = nowIso();
+        saveWallets();
+        return sendJson(res, 200, { ok: true, withdrawal: adminWithdrawal(request) });
+      }
+      const tonSaleAdminMatch = /^\/api\/admin\/wallet\/ton-sales\/([A-Z0-9-]{8,40})\/update$/.exec(pathname);
+      if (tonSaleAdminMatch && req.method === 'POST') {
+        const request = walletStore.tonSales.find((item) => item.id === tonSaleAdminMatch[1]);
+        if (!request) return sendJson(res, 404, { error: 'درخواست فروش TON پیدا نشد.' });
+        const body = await readBody(req);
+        const status = String(body.status || '');
+        if (!['confirmed', 'rejected'].includes(status)) return sendJson(res, 400, { error: 'وضعیت فروش TON معتبر نیست.' });
+        if (request.status !== 'pending_deposit' && request.status !== 'deposit_reported') {
+          if (request.status === status) return sendJson(res, 200, { ok: true, tonSale: adminTonSale(request) });
+          return sendJson(res, 409, { error: 'این درخواست فروش TON قبلاً تعیین تکلیف شده است.' });
+        }
+        const customer = customerForWalletRequest(request);
+        if (!customer) return sendJson(res, 409, { error: 'حساب مشتری این درخواست پیدا نشد.' });
+        request.adminMessage = cleanText(body.adminMessage, 1000);
+        if (status === 'confirmed') {
+          const receivedText = normalizeDigits(body.receivedTon === undefined || body.receivedTon === '' ? request.tonQuantity : body.receivedTon).trim();
+          const receivedScaled = parseScaledDecimal(receivedText);
+          if (!receivedScaled || receivedScaled <= 0n || receivedScaled > parseScaledDecimal('100000')) return sendJson(res, 400, { error: 'مقدار دریافتی TON معتبر نیست.' });
+          const receivedTon = Number(scaledDecimalString(receivedScaled));
+          const creditToman = calculateTonSaleCredit(receivedTon, request.payoutRateToman);
+          if (!creditToman) return sendJson(res, 400, { error: 'مبلغ اعتباری محاسبه‌شده خارج از بازه مجاز است.' });
+          walletLedgerEntry(customer, creditToman, 'ton_sale', request.id, `تأیید فروش ${receivedTon} TON · ${request.id}`);
+          request.receivedTon = receivedTon;
+          request.creditedValueToman = creditToman;
+        }
+        request.status = status;
+        request.updatedAt = nowIso();
+        saveWallets();
+        return sendJson(res, 200, { ok: true, tonSale: adminTonSale(request) });
+      }
       if (pathname === '/api/admin/tabdeal/markets' && req.method === 'GET') {
         if (rateLimited(`tabdeal-markets:${clientIp(req)}`, 30, 15 * 60 * 1000)) return sendJson(res, 429, { error: 'درخواست‌های فهرست بازار Tabdeal زیاد است؛ کمی بعد دوباره تلاش کن.' });
         const baseAsset = cleanText(url.searchParams.get('baseAsset') || '', 12).toUpperCase();
@@ -1221,11 +1761,36 @@ const server = http.createServer(async (req, res) => {
         const totalToman = quotePrice(body.totalToman);
         if (body.totalToman !== null && body.totalToman !== undefined && body.totalToman !== '' && totalToman === null)
           return sendJson(res, 400, { error: 'مبلغ نهایی معتبر نیست.' });
+        if (order.paidAt && totalToman !== null && totalToman !== order.totalToman)
+          return sendJson(res, 409, { error: 'پس از تأیید پرداخت، مبلغ سفارش قابل تغییر نیست.' });
+        if (order.refunded && status !== 'cancelled') return sendJson(res, 409, { error: 'سفارش بازپرداخت‌شده را نمی‌توان دوباره فعال کرد.' });
+        if (status === 'paid' && order.paymentMethod === 'wallet'
+          && !walletStore.ledger.some((entry) => entry.referenceId === order.code && entry.type === 'order_payment'))
+          return sendJson(res, 409, { error: 'پرداخت کیف پولی باید ابتدا توسط خود مشتری انجام شود.' });
+        if (status === 'completed' && order.paymentMethod && !order.paidAt)
+          return sendJson(res, 409, { error: 'تکمیل سفارش پرداخت‌نشده مجاز نیست؛ ابتدا پرداخت را تأیید کن.' });
+        const wasPaid = Boolean(order.paidAt || ['paid', 'completed'].includes(order.status));
+        if (status === 'cancelled' && wasPaid) {
+          if (typeof body.refundToWallet !== 'boolean') return sendJson(res, 400, { error: 'برای رد سفارش پرداخت‌شده، بازگشت وجه به کیف پول یا رد بدون بازپرداخت را صریحاً انتخاب کن.' });
+          if (body.refundToWallet) {
+            if (!Number.isSafeInteger(order.totalToman) || order.totalToman < 1) return sendJson(res, 409, { error: 'مبلغ قابل بازپرداخت این سفارش ثبت نشده است.' });
+            const customer = walletStore.customers.find((item) => item.id === order.customerId);
+            if (!customer) return sendJson(res, 409, { error: 'برای بازپرداخت به کیف پول، سفارش باید به حساب مشتری متصل باشد.' });
+            walletLedgerEntry(customer, order.totalToman, 'order_refund', order.code, `بازپرداخت سفارش ${order.code}`);
+            saveWallets();
+            order.refunded = true;
+            order.refundedAt = order.refundedAt || nowIso();
+          }
+        }
         order.status = status;
         order.adminMessage = adminMessage;
         if (totalToman !== null) {
           if (order.priceMode === 'tabdeal' && totalToman !== order.totalToman) order.quoteAdjusted = true;
           order.totalToman = totalToman;
+        }
+        if (status === 'paid') {
+          order.paidAt = order.paidAt || nowIso();
+          order.paymentVerifiedAt = nowIso();
         }
         order.updatedAt = nowIso();
         saveOrders();
@@ -1236,6 +1801,10 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, {
           supportTelegram: cleanText(settings.supportTelegram, 40),
           paymentInstructions: cleanText(settings.paymentInstructions, 800),
+          paymentCardNumber: normalizeBankCardNumber(settings.paymentCardNumber),
+          paymentCardHolder: cleanText(settings.paymentCardHolder, 80),
+          gramDepositWalletAddress: cleanText(settings.gramDepositWalletAddress, 160),
+          gramSellDiscountPercent: (Number(settings.gramSellDiscountBps) || 0) / 100,
           siteDomain: cleanText(settings.siteDomain, 100),
           tabdealEnabled: settings.tabdealEnabled === true,
           fragmentPricingEnabled: settings.fragmentPricingEnabled !== false,
@@ -1248,6 +1817,24 @@ const server = http.createServer(async (req, res) => {
           ? cleanText(settings.supportTelegram, 40)
           : cleanText(body.supportTelegram, 40).replace(/^@/, '');
         if (supportTelegram && !/^[A-Za-z0-9_]{5,32}$/.test(supportTelegram)) return sendJson(res, 400, { error: 'نام کاربری تلگرام باید ۵ تا ۳۲ حرف انگلیسی، عدد یا زیرخط باشد.' });
+        const paymentCardNumber = body.paymentCardNumber === undefined
+          ? normalizeBankCardNumber(settings.paymentCardNumber)
+          : normalizeBankCardNumber(body.paymentCardNumber);
+        const paymentCardHolder = body.paymentCardHolder === undefined
+          ? cleanText(settings.paymentCardHolder, 80)
+          : cleanText(body.paymentCardHolder, 80);
+        if (!validBankCardNumber(paymentCardNumber)) return sendJson(res, 400, { error: 'شماره کارت دریافت وجه باید ۱۶ رقمی معتبر باشد.' });
+        if (paymentCardHolder.length < 3) return sendJson(res, 400, { error: 'نام صاحب کارت دریافت وجه را وارد کن.' });
+        const gramDepositWalletAddress = body.gramDepositWalletAddress === undefined
+          ? cleanText(settings.gramDepositWalletAddress, 160)
+          : cleanText(body.gramDepositWalletAddress, 160);
+        if (gramDepositWalletAddress && !validTonAddress(gramDepositWalletAddress)) return sendJson(res, 400, { error: 'نشانی کیف پول دریافت TON معتبر نیست.' });
+        const gramSellDiscountPercent = body.gramSellDiscountPercent === undefined
+          ? (Number(settings.gramSellDiscountBps) || 0) / 100
+          : Number(body.gramSellDiscountPercent);
+        if (!Number.isFinite(gramSellDiscountPercent) || gramSellDiscountPercent < 0 || gramSellDiscountPercent > 90
+          || Number(gramSellDiscountPercent.toFixed(2)) !== gramSellDiscountPercent)
+          return sendJson(res, 400, { error: 'کسر نرخ پرداخت TON باید بین ۰ تا ۹۰ درصد و با دقت حداکثر دو رقم اعشار باشد.' });
         if (body.tabdealEnabled !== undefined && typeof body.tabdealEnabled !== 'boolean') return sendJson(res, 400, { error: 'وضعیت اتصال نرخ Tabdeal معتبر نیست.' });
         if (body.fragmentPricingEnabled !== undefined && typeof body.fragmentPricingEnabled !== 'boolean') return sendJson(res, 400, { error: 'وضعیت قیمت‌گذاری Fragment معتبر نیست.' });
         if (body.clearTabdealCredentials !== undefined && typeof body.clearTabdealCredentials !== 'boolean') return sendJson(res, 400, { error: 'فرمان حذف API معتبر نیست.' });
@@ -1266,6 +1853,10 @@ const server = http.createServer(async (req, res) => {
         if ((apiKey && !apiSecret) || (!apiKey && apiSecret)) return sendJson(res, 400, { error: 'برای ثبت API، Key و Secret را هر دو وارد کن.' });
         settings.supportTelegram = supportTelegram;
         if (body.paymentInstructions !== undefined) settings.paymentInstructions = cleanText(body.paymentInstructions, 800);
+        settings.paymentCardNumber = paymentCardNumber;
+        settings.paymentCardHolder = paymentCardHolder;
+        settings.gramDepositWalletAddress = gramDepositWalletAddress;
+        settings.gramSellDiscountBps = Math.round(gramSellDiscountPercent * 100);
         if (body.tabdealEnabled !== undefined) settings.tabdealEnabled = body.tabdealEnabled;
         if (body.fragmentPricingEnabled !== undefined) settings.fragmentPricingEnabled = body.fragmentPricingEnabled;
         if (body.clearTabdealCredentials) {

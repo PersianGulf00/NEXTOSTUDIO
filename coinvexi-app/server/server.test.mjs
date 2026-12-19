@@ -43,6 +43,20 @@ function cookieFrom(response) {
   return cookie;
 }
 
+function createFriendlyTonAddress() {
+  const payload = Buffer.alloc(36);
+  payload[0] = 0x51;
+  payload[1] = 0;
+  randomBytes(32).copy(payload, 2);
+  let crc = 0;
+  for (const byte of payload.subarray(0, 34)) {
+    crc ^= byte << 8;
+    for (let bit = 0; bit < 8; bit += 1) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+  }
+  payload.writeUInt16BE(crc, 34);
+  return payload.toString('base64url');
+}
+
 test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin lifecycle', { timeout: 30_000 }, async () => {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'coinvexi-api-test-'));
   const port = await freePort();
@@ -702,5 +716,266 @@ test('clears obsolete saved TON markets from Fragment products at startup', { ti
       }
     }
     await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('wallet accounts, card-to-card review, withdrawals, TON sale and order payments', { timeout: 30_000 }, async () => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'coinvexi-wallet-test-'));
+  const port = await freePort();
+  const setupToken = randomBytes(32).toString('hex');
+  const walletAddress = createFriendlyTonAddress();
+  const tabdealMock = createHttpServer((req, res) => {
+    const url = new URL(req.url || '/', 'http://tabdeal.test');
+    res.setHeader('content-type', 'application/json');
+    if (req.method === 'GET' && url.pathname === '/r/api/v1/exchangeInfo') {
+      res.end(JSON.stringify([{ symbol:'TONIRT', tabdealSymbol:'TON_IRT', status:'TRADING', baseAsset:'TON', quoteAsset:'IRT', isSpotTradingAllowed:true }]));
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/r/api/v1/trades' && url.searchParams.get('symbol') === 'TONIRT') {
+      res.end(JSON.stringify([{ id:1, price:'3500000.0000000000000000', qty:'1', time:Date.now()-100, isBuyerMaker:false }]));
+      return;
+    }
+    res.writeHead(404);
+    res.end(JSON.stringify({ error:'not found' }));
+  });
+  tabdealMock.listen(0, '127.0.0.1');
+  await once(tabdealMock, 'listening');
+  const dataPort = tabdealMock.address().port;
+  const child = spawn(process.execPath, [SERVER_FILE], {
+    env: {
+      ...process.env,
+      API_PORT:String(port), API_HOST:'127.0.0.1', DATA_DIR:dataDir, ADMIN_SETUP_TOKEN:setupToken,
+      NODE_ENV:'test', TABDEAL_API_BASE_URL:`http://127.0.0.1:${dataPort}`,
+    },
+    stdio:['ignore','pipe','pipe'],
+  });
+  let logs = '';
+  child.stdout.setEncoding('utf8').on('data',(chunk)=>{logs+=chunk;});
+  child.stderr.setEncoding('utf8').on('data',(chunk)=>{logs+=chunk;});
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    let ready = false;
+    for (let attempt=0; attempt<100; attempt+=1) {
+      if (child.exitCode !== null) throw new Error(`API exited before starting:\n${logs}`);
+      try { const health=await call(base,'/healthz'); if (health.status===200 && health.data.ok) { ready=true; break; } }
+      catch { /* Wait for the server to bind. */ }
+      await wait(50);
+    }
+    assert.ok(ready,`API did not start in time:\n${logs}`);
+    const setup = await call(base,'/api/admin/setup',{method:'POST',body:{setupToken,password:'WalletAdminSecurePass123!'}});
+    assert.equal(setup.status,201,JSON.stringify(setup.data));
+    const adminCookie = cookieFrom(setup);
+    const initialCatalog = await call(base,'/api/products');
+    assert.equal(initialCatalog.data.products.some((product)=>product.id==='crypto-gram-sell'),false,'TON sale stays hidden until its address and rate source are configured');
+    const invalidTonAddress = await call(base,'/api/admin/settings',{method:'POST',cookie:adminCookie,body:{
+      paymentCardNumber:'6219861417048104',paymentCardHolder:'لیلا موسوی',gramDepositWalletAddress:'not-a-ton-wallet-address',
+      gramSellDiscountPercent:2,tabdealEnabled:true,fragmentPricingEnabled:false,
+    }});
+    assert.equal(invalidTonAddress.status,400,'invalid TON receive addresses must not activate the sell product');
+    const corruptedTonAddress = `${walletAddress.slice(0,-1)}${walletAddress.endsWith('A')?'B':'A'}`;
+    const badChecksumAddress = await call(base,'/api/admin/settings',{method:'POST',cookie:adminCookie,body:{
+      paymentCardNumber:'6219861417048104',paymentCardHolder:'لیلا موسوی',gramDepositWalletAddress:corruptedTonAddress,
+      gramSellDiscountPercent:2,tabdealEnabled:true,fragmentPricingEnabled:false,
+    }});
+    assert.equal(badChecksumAddress.status,400,'friendly TON receive addresses must pass their CRC16 checksum');
+    const settings = await call(base,'/api/admin/settings',{method:'POST',cookie:adminCookie,body:{
+      supportTelegram:'',paymentInstructions:'',paymentCardNumber:'6219861417048104',paymentCardHolder:'لیلا موسوی',
+      gramDepositWalletAddress:walletAddress,gramSellDiscountPercent:2,tabdealEnabled:true,fragmentPricingEnabled:false,
+    }});
+    assert.equal(settings.status,200,JSON.stringify(settings.data));
+    const publicConfig = await call(base,'/api/config');
+    assert.equal(publicConfig.data.paymentCardNumber,'6219861417048104');
+    assert.equal(publicConfig.data.paymentCardHolder,'لیلا موسوی');
+    assert.equal('gramDepositWalletAddress' in publicConfig.data,false,'the deposit address is revealed only for a created sale request');
+    const catalog = await call(base,'/api/products');
+    assert.ok(catalog.data.products.some((product)=>product.id==='crypto-gram-sell'));
+    const duplicateTonProduct = await call(base,'/api/admin/products',{method:'POST',cookie:adminCookie,body:{
+      id:'crypto-gram-sell-copy',category:'crypto',name:'TON تکراری',unit:'TON',priceMode:'ton-sell',
+      minQuantity:0.01,maxQuantity:100,quantityStep:0.01,enabled:true,
+    }});
+    assert.equal(duplicateTonProduct.status,400,'the special TON-sale product cannot be duplicated');
+    const hideTonProduct = await call(base,'/api/admin/products/crypto-gram-sell/toggle',{method:'POST',cookie:adminCookie});
+    assert.equal(hideTonProduct.status,200);
+    assert.equal((await call(base,'/api/products')).data.products.some((product)=>product.id==='crypto-gram-sell'),false,'disabled products are fully hidden from the storefront');
+    const showTonProduct = await call(base,'/api/admin/products/crypto-gram-sell/toggle',{method:'POST',cookie:adminCookie});
+    assert.equal(showTonProduct.status,200);
+    assert.ok((await call(base,'/api/products')).data.products.some((product)=>product.id==='crypto-gram-sell'),'the manager can reactivate the hidden product');
+    const price = await call(base,'/api/prices');
+    const tonPrice = price.data.prices.find((item)=>item.productId==='crypto-gram-sell');
+    assert.equal(tonPrice.sellUnitRateToman,'3430000');
+
+    const registration = await call(base,'/api/wallet/register',{method:'POST',body:{username:'wallet_customer',password:'WalletCustomerSecurePass123!'}});
+    assert.equal(registration.status,201,JSON.stringify(registration.data));
+    const customerCookie = registration.headers.get('set-cookie')?.split(';',1)[0];
+    assert.ok(customerCookie?.startsWith('coinvexi_customer='));
+    assert.equal(registration.data.balanceToman,0);
+    const weakPassword = await call(base,'/api/wallet/register',{method:'POST',body:{username:'short_name',password:'short'}});
+    assert.equal(weakPassword.status,400);
+
+    const topup = await call(base,'/api/wallet/topups',{method:'POST',cookie:customerCookie,body:{amountToman:500000,cardLast4:'۱۲۳۴'}});
+    assert.equal(topup.status,201,JSON.stringify(topup.data));
+    assert.equal(topup.data.topup.status,'pending');
+    assert.equal(topup.data.paymentCardNumber,'6219861417048104');
+    assert.equal((await call(base,'/api/wallet/session',{cookie:customerCookie})).data.balanceToman,0,'last four digits alone must not credit a wallet');
+    let requests = await call(base,'/api/admin/wallet/requests',{cookie:adminCookie});
+    assert.equal(requests.data.topups[0].cardLast4,'1234');
+    assert.equal(requests.data.topups[0].customerUsername,'wallet_customer');
+    const topupApproval = await call(base,`/api/admin/wallet/topups/${topup.data.topup.id}/update`,{method:'POST',cookie:adminCookie,body:{status:'approved',adminMessage:'واریز در حساب تطبیق شد.'}});
+    assert.equal(topupApproval.status,200,JSON.stringify(topupApproval.data));
+    const repeatedTopupApproval = await call(base,`/api/admin/wallet/topups/${topup.data.topup.id}/update`,{method:'POST',cookie:adminCookie,body:{status:'approved',adminMessage:'تکرار امن'}});
+    assert.equal(repeatedTopupApproval.status,200);
+    assert.equal((await call(base,'/api/wallet/session',{cookie:customerCookie})).data.balanceToman,500000,'repeated approval is idempotent');
+
+    const withdrawal = await call(base,'/api/wallet/withdrawals',{method:'POST',cookie:customerCookie,body:{amountToman:100000,cardNumber:'6219861417048104',cardHolderName:'لیلا موسوی'}});
+    assert.equal(withdrawal.status,201,JSON.stringify(withdrawal.data));
+    assert.equal(withdrawal.data.wallet.balanceToman,500000,'withdrawal is not deducted before manual bank transfer');
+    assert.equal(withdrawal.data.wallet.availableToman,400000,'pending withdrawal is reserved from spendable balance');
+    const overReservedWithdrawal = await call(base,'/api/wallet/withdrawals',{method:'POST',cookie:customerCookie,body:{amountToman:450000,cardNumber:'6219861417048104',cardHolderName:'لیلا موسوی'}});
+    assert.equal(overReservedWithdrawal.status,409,'pending withdrawals cannot be reserved twice against the same balance');
+    const walletsFile = path.join(dataDir,'coinvexi-wallets.json');
+    let walletDisk = await readFile(walletsFile,'utf8');
+    assert.equal(walletDisk.includes('6219861417048104'),false,'full customer card numbers are encrypted at rest');
+    assert.ok(walletDisk.includes('cardNumberEncrypted'));
+    requests = await call(base,'/api/admin/wallet/requests',{cookie:adminCookie});
+    assert.equal(requests.data.withdrawals[0].cardNumber,'6219861417048104','authorized admins can read the destination card');
+    const withdrawalPaid = await call(base,`/api/admin/wallet/withdrawals/${withdrawal.data.withdrawal.id}/update`,{method:'POST',cookie:adminCookie,body:{status:'paid',adminMessage:'انتقال بانکی انجام شد.'}});
+    assert.equal(withdrawalPaid.status,200,JSON.stringify(withdrawalPaid.data));
+    assert.equal((await call(base,'/api/wallet/session',{cookie:customerCookie})).data.balanceToman,400000);
+
+    const walletOrder = await call(base,'/api/orders',{method:'POST',cookie:customerCookie,body:{productId:'tg-channel',quantity:1,contact:'@wallet_customer',destination:'@wallet_channel'}});
+    assert.equal(walletOrder.status,201);
+    const beforeQuotePay = await call(base,`/api/orders/${walletOrder.data.code}/payment`,{method:'POST',cookie:customerCookie,body:{method:'wallet'}});
+    assert.equal(beforeQuotePay.status,409,'wallet payment is unavailable until the manager quotes the order');
+    const quoteWalletOrder = await call(base,`/api/admin/orders/${walletOrder.data.code}/update`,{method:'POST',cookie:adminCookie,body:{status:'quoted',totalToman:450000,adminMessage:'مبلغ نهایی تأیید شد.'}});
+    assert.equal(quoteWalletOrder.status,200);
+    const reservedFundsPayment = await call(base,`/api/orders/${walletOrder.data.code}/payment`,{method:'POST',cookie:customerCookie,body:{method:'wallet'}});
+    assert.equal(reservedFundsPayment.status,409,'wallet orders cannot spend funds reserved for a pending withdrawal');
+    const reviseWalletQuote = await call(base,`/api/admin/orders/${walletOrder.data.code}/update`,{method:'POST',cookie:adminCookie,body:{status:'quoted',totalToman:200000}});
+    assert.equal(reviseWalletQuote.status,200);
+    const walletPayment = await call(base,`/api/orders/${walletOrder.data.code}/payment`,{method:'POST',cookie:customerCookie,body:{method:'wallet'}});
+    assert.equal(walletPayment.status,200,JSON.stringify(walletPayment.data));
+    assert.equal(walletPayment.data.order.status,'paid');
+    assert.equal(walletPayment.data.order.paymentMethod,'wallet');
+    assert.equal((await call(base,'/api/wallet/session',{cookie:customerCookie})).data.balanceToman,200000);
+    const rejectNoRefund = await call(base,`/api/admin/orders/${walletOrder.data.code}/update`,{method:'POST',cookie:adminCookie,body:{status:'cancelled',refundToWallet:false,adminMessage:'رد بدون بازپرداخت'}});
+    assert.equal(rejectNoRefund.status,200,JSON.stringify(rejectNoRefund.data));
+    assert.equal((await call(base,'/api/wallet/session',{cookie:customerCookie})).data.balanceToman,200000);
+
+    const cardOrder = await call(base,'/api/orders',{method:'POST',cookie:customerCookie,body:{productId:'tg-channel',quantity:1,contact:'@wallet_customer',destination:'@wallet_channel'}});
+    assert.equal(cardOrder.status,201);
+    const quoteCardOrder = await call(base,`/api/admin/orders/${cardOrder.data.code}/update`,{method:'POST',cookie:adminCookie,body:{status:'quoted',totalToman:50000}});
+    assert.equal(quoteCardOrder.status,200);
+    const cardPayment = await call(base,`/api/orders/${cardOrder.data.code}/payment`,{method:'POST',cookie:customerCookie,body:{method:'card',cardLast4:'9876'}});
+    assert.equal(cardPayment.status,200,JSON.stringify(cardPayment.data));
+    assert.equal(cardPayment.data.order.status,'payment_pending');
+    assert.equal(cardPayment.data.paymentCardNumber,'6219861417048104');
+    const duplicateMethodPayment = await call(base,`/api/orders/${cardOrder.data.code}/payment`,{method:'POST',cookie:customerCookie,body:{method:'wallet'}});
+    assert.equal(duplicateMethodPayment.status,409,'a reported card payment cannot be charged again from the wallet');
+    const adminOrders = await call(base,'/api/admin/orders',{cookie:adminCookie});
+    const adminCardOrder = adminOrders.data.orders.find((order)=>order.code===cardOrder.data.code);
+    assert.equal(adminCardOrder.paymentCardLast4,'9876');
+    assert.equal(adminCardOrder.customerUsername,'wallet_customer');
+    const paidCardOrder = await call(base,`/api/admin/orders/${cardOrder.data.code}/update`,{method:'POST',cookie:adminCookie,body:{status:'paid',totalToman:50000}});
+    assert.equal(paidCardOrder.status,200);
+    const cardRefund = await call(base,`/api/admin/orders/${cardOrder.data.code}/update`,{method:'POST',cookie:adminCookie,body:{status:'cancelled',refundToWallet:true,adminMessage:'اعتبار به کیف پول برگشت.'}});
+    assert.equal(cardRefund.status,200,JSON.stringify(cardRefund.data));
+    assert.equal((await call(base,'/api/wallet/session',{cookie:customerCookie})).data.balanceToman,250000);
+    const repeatedRefund = await call(base,`/api/admin/orders/${cardOrder.data.code}/update`,{method:'POST',cookie:adminCookie,body:{status:'cancelled',refundToWallet:true}});
+    assert.equal(repeatedRefund.status,200);
+    assert.equal((await call(base,'/api/wallet/session',{cookie:customerCookie})).data.balanceToman,250000,'refund ledger entry is idempotent');
+
+    const tonSale = await call(base,'/api/wallet/ton-sales',{method:'POST',cookie:customerCookie,body:{tonQuantity:0.5}});
+    assert.equal(tonSale.status,201,JSON.stringify(tonSale.data));
+    assert.equal(tonSale.data.sale.payoutRateToman,'3430000');
+    assert.equal(tonSale.data.sale.lockedValueToman,1715000);
+    assert.equal(tonSale.data.sale.depositAddress,walletAddress);
+    assert.equal(tonSale.data.sale.status,'pending_deposit');
+    assert.equal('expiresAt' in tonSale.data.sale,false,'a TON-sale quote is permanent and has no expiry');
+    const newTonDiscount = await call(base,'/api/admin/settings',{method:'POST',cookie:adminCookie,body:{
+      paymentCardNumber:'6219861417048104',paymentCardHolder:'لیلا موسوی',gramDepositWalletAddress:walletAddress,
+      gramSellDiscountPercent:50,tabdealEnabled:true,fragmentPricingEnabled:false,
+    }});
+    assert.equal(newTonDiscount.status,200);
+    const reportedSale = await call(base,`/api/wallet/ton-sales/${tonSale.data.sale.id}/report`,{method:'POST',cookie:customerCookie,body:{transactionHash:'TON1234567890abcdef123456'}});
+    assert.equal(reportedSale.status,200);
+    assert.equal(reportedSale.data.sale.status,'deposit_reported');
+    requests = await call(base,'/api/admin/wallet/requests',{cookie:adminCookie});
+    assert.equal(requests.data.tonSales[0].transactionHash,'TON1234567890abcdef123456');
+    const confirmedSale = await call(base,`/api/admin/wallet/ton-sales/${tonSale.data.sale.id}/update`,{method:'POST',cookie:adminCookie,body:{status:'confirmed',receivedTon:0.5,adminMessage:'تراکنش شبکه بررسی شد.'}});
+    assert.equal(confirmedSale.status,200,JSON.stringify(confirmedSale.data));
+    assert.equal(confirmedSale.data.tonSale.creditedValueToman,1715000);
+    assert.equal((await call(base,'/api/wallet/session',{cookie:customerCookie})).data.balanceToman,1965000);
+    const repeatedSaleConfirm = await call(base,`/api/admin/wallet/ton-sales/${tonSale.data.sale.id}/update`,{method:'POST',cookie:adminCookie,body:{status:'confirmed',receivedTon:0.5}});
+    assert.equal(repeatedSaleConfirm.status,200);
+    assert.equal((await call(base,'/api/wallet/session',{cookie:customerCookie})).data.balanceToman,1965000,'TON credit cannot be applied twice');
+    const unmaskedWithdrawal = (await call(base,'/api/wallet/session',{cookie:customerCookie})).data.withdrawals[0];
+    assert.equal(unmaskedWithdrawal.cardNumberMasked,'6219 **** **** 8104');
+    assert.equal('cardNumber' in unmaskedWithdrawal,false,'the customer endpoint never returns a full saved card');
+    const rejectedWithdrawal = await call(base,'/api/wallet/withdrawals',{method:'POST',cookie:customerCookie,body:{amountToman:50000,cardNumber:'6219861417048104',cardHolderName:'لیلا موسوی'}});
+    assert.equal(rejectedWithdrawal.status,201);
+    assert.equal(rejectedWithdrawal.data.wallet.availableToman,1915000);
+    const withdrawalRejection = await call(base,`/api/admin/wallet/withdrawals/${rejectedWithdrawal.data.withdrawal.id}/update`,{method:'POST',cookie:adminCookie,body:{status:'rejected',adminMessage:'اطلاعات کارت را بررسی کن.'}});
+    assert.equal(withdrawalRejection.status,200);
+    const afterWithdrawalRejection = await call(base,'/api/wallet/session',{cookie:customerCookie});
+    assert.equal(afterWithdrawalRejection.data.balanceToman,1965000);
+    assert.equal(afterWithdrawalRejection.data.availableToman,1965000,'a rejected withdrawal releases its reservation without changing the ledger');
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) {
+      const stopped = await new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(false), 2_000);
+        child.once('exit', () => { clearTimeout(timer); resolve(true); });
+        child.kill('SIGTERM');
+      });
+      if (!stopped && child.exitCode === null && child.signalCode === null) {
+        const forcedExit = once(child, 'exit');
+        child.kill('SIGKILL');
+        await forcedExit;
+      }
+    }
+    await rm(dataDir,{recursive:true,force:true});
+    await new Promise((resolve)=>tabdealMock.close(()=>resolve()));
+  }
+});
+
+test('requires HTTPS for production admin and customer-account routes', { timeout: 10_000 }, async () => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'coinvexi-https-test-'));
+  const port = await freePort();
+  const child = spawn(process.execPath, [SERVER_FILE], {
+    env:{ ...process.env, API_PORT:String(port), API_HOST:'127.0.0.1', DATA_DIR:dataDir, ADMIN_SETUP_TOKEN:randomBytes(32).toString('hex'), NODE_ENV:'production' },
+    stdio:['ignore','pipe','pipe'],
+  });
+  let logs='';
+  child.stdout.setEncoding('utf8').on('data',(chunk)=>{logs+=chunk;});
+  child.stderr.setEncoding('utf8').on('data',(chunk)=>{logs+=chunk;});
+  const base=`http://127.0.0.1:${port}`;
+  try {
+    let ready=false;
+    for (let attempt=0;attempt<100;attempt+=1) {
+      if (child.exitCode!==null) throw new Error(`API exited before starting:\n${logs}`);
+      try { const health=await call(base,'/healthz'); if (health.status===200 && health.data.ok) { ready=true; break; } }
+      catch { /* Wait for the API socket. */ }
+      await wait(50);
+    }
+    assert.ok(ready,`API did not start in time:\n${logs}`);
+    assert.equal((await call(base,'/api/wallet/session')).status,400,'wallet data must not be served over plain HTTP in production');
+    assert.equal((await fetch(`${base}/admin`)).status,400,'the admin panel must not be served over plain HTTP in production');
+    const secureWallet=await fetch(`${base}/api/wallet/session`,{headers:{'x-forwarded-proto':'https'}});
+    assert.equal(secureWallet.status,200,'trusted HTTPS reverse-proxy requests remain available');
+    const secureAdmin=await fetch(`${base}/api/admin/state`,{headers:{'x-forwarded-proto':'https'}});
+    assert.equal(secureAdmin.status,200);
+  } finally {
+    if (child.exitCode===null && child.signalCode===null) {
+      const stopped=await new Promise((resolve)=>{
+        const timer=setTimeout(()=>resolve(false),2_000);
+        child.once('exit',()=>{clearTimeout(timer);resolve(true);});
+        child.kill('SIGTERM');
+      });
+      if (!stopped && child.exitCode===null && child.signalCode===null) {
+        const forcedExit=once(child,'exit');
+        child.kill('SIGKILL');
+        await forcedExit;
+      }
+    }
+    await rm(dataDir,{recursive:true,force:true});
   }
 });
