@@ -164,11 +164,15 @@ const productIcon = (product) => {
   if (brand === 'telegram') return '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#229ed9"/><path d="m9 22.8 28.2-11.1c1.3-.5 2.4.3 2 1.8l-6.8 23.8c-.4 1.4-1.5 1.8-2.7.9l-7.2-5.4-4 3.9c-.7.7-1.2.6-1.5-.4l-2.1-7.1-6.6-2.3c-1.4-.5-1.4-1.7.7-2.5Zm9.1 5.2 1.3 4.4 2.7-2.7 10.1-12.8-14.1 11.1Z" fill="#fff"/></svg>';
   return '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 3 42 14v20L24 45 6 34V14L24 3Z" fill="#8bdcf3"/><path d="M24 3 42 14 24 24 6 14 24 3Z" fill="#d8f7ff"/><path d="M6 14 24 24v21L6 34V14Z" fill="#51b9dc"/><path d="m42 14-18 10v21l18-11V14Z" fill="#248db4"/></svg>';
 };
-const isLivePriceMode = (mode) => mode === 'tabdeal' || mode === 'telegram-ton';
+const isLivePriceMode = (mode) => ['tabdeal', 'telegram-ton', 'fragment-ton'].includes(mode);
 const priceLabel = (product) => {
   if (isLivePriceMode(product.priceMode)) {
     const price = livePrices.get(product.id);
-    return price?.available ? `${faNum(price.sellUnitRateToman, 6)} تومان / ${esc(product.unit || 'واحد')}` : 'قیمت زنده موقتاً در دسترس نیست';
+    if (!price?.available) return 'قیمت زنده موقتاً در دسترس نیست';
+    if (product.priceMode === 'fragment-ton' && product.fragmentProduct === 'premium') {
+      return `از ${faNum(price.startingPriceToman)} تومان / ${faNum(price.startingMonths || 3)} ماه`;
+    }
+    return `${faNum(price.sellUnitRateToman, 6)} تومان / ${esc(product.unit || 'واحد')}`;
   }
   if (product.priceMode === 'fixed' && Number(product.priceToman) > 0) return `${faNum(product.priceToman)} تومان / ${esc(product.unit || 'واحد')}`;
   return 'قیمت پس از استعلام';
@@ -196,8 +200,8 @@ function renderProducts() {
       <div class="product-top"><span class="product-icon product-icon--${productIconBrand(product)}" aria-hidden="true">${productIcon(product)}</span><span class="product-tag">${categoryLabel(product.category)}</span></div>
       <h3>${esc(product.name)}</h3>
       <p class="product-description">${esc(product.description)}</p>
-      <div class="product-foot"><div><span class="product-price-label">${product.priceMode === 'tabdeal' ? 'نرخ فروش لحظه‌ای' : product.priceMode === 'telegram-ton' ? 'قیمت نهایی' : product.priceMode === 'fixed' ? 'قیمت فروش' : 'نرخ نهایی'}</span><strong class="product-price">${priceLabel(product)}</strong></div><span class="product-unit">${product.priceMode === 'tabdeal' ? 'هزینه شبکه در پیش‌فاکتور جداگانه محاسبه می‌شود' : product.priceMode === 'telegram-ton' ? `مبلغ نهایی به‌ازای هر ${esc(product.unit || 'واحد')}` : product.priceMode === 'fixed' ? `به‌ازای هر ${esc(product.unit || 'واحد')}` : 'تأیید پیش از پرداخت'}</span></div>
-      <button class="btn ${product.category === 'crypto' ? 'btn-ghost' : 'btn-primary'} product-action" type="button" data-order-product="${esc(product.id)}"><span class="btn-label">${product.priceMode === 'tabdeal' ? 'دریافت پیش‌فاکتور' : product.priceMode === 'telegram-ton' ? 'دریافت قیمت نهایی' : 'ثبت درخواست'}</span><span class="btn-arrow" aria-hidden="true">↙</span></button>
+      <div class="product-foot"><div><span class="product-price-label">${product.priceMode === 'tabdeal' ? 'نرخ فروش لحظه‌ای' : ['telegram-ton', 'fragment-ton'].includes(product.priceMode) ? 'قیمت نهایی' : product.priceMode === 'fixed' ? 'قیمت فروش' : 'نرخ نهایی'}</span><strong class="product-price">${priceLabel(product)}</strong></div><span class="product-unit">${product.priceMode === 'tabdeal' ? 'هزینه شبکه در پیش‌فاکتور جداگانه محاسبه می‌شود' : product.priceMode === 'fragment-ton' && product.fragmentProduct === 'premium' ? 'بسته‌های ۳، ۶ و ۱۲ ماهه؛ نرخ لحظه‌ای' : ['telegram-ton', 'fragment-ton'].includes(product.priceMode) ? `مبلغ نهایی به‌ازای هر ${esc(product.unit || 'واحد')}` : product.priceMode === 'fixed' ? `به‌ازای هر ${esc(product.unit || 'واحد')}` : 'تأیید پیش از پرداخت'}</span></div>
+      <button class="btn ${product.category === 'crypto' ? 'btn-ghost' : 'btn-primary'} product-action" type="button" data-order-product="${esc(product.id)}"><span class="btn-label">${product.priceMode === 'tabdeal' ? 'دریافت پیش‌فاکتور' : ['telegram-ton', 'fragment-ton'].includes(product.priceMode) ? 'دریافت قیمت نهایی' : 'ثبت درخواست'}</span><span class="btn-arrow" aria-hidden="true">↙</span></button>
     </article>`).join('');
 }
 
@@ -237,7 +241,7 @@ function formatQuantity(value, digits = 8) {
 function updateQuotePreview(quote) {
   const preview = $('#order-price-preview');
   const updated = new Date(quote.lastTradeAt).toLocaleString('fa-IR', { dateStyle:'short', timeStyle:'short' });
-  if (selectedProduct?.priceMode === 'telegram-ton') {
+  if (['telegram-ton', 'fragment-ton'].includes(selectedProduct?.priceMode)) {
     preview.innerHTML = `
       <div class="quote-line quote-total"><span>مبلغ نهایی ${formatQuantity(quote.quantity)} ${esc(quote.unit)}:</span><b>${faNum(quote.totalToman)} تومان</b></div>
       <small class="quote-note">آخرین به‌روزرسانی نرخ: ${esc(updated)} · پیش‌فاکتور حدود یک دقیقه اعتبار دارد.</small>`;
@@ -325,18 +329,45 @@ function openOrder(productId) {
   $('#order-product-label').textContent = `${selectedProduct.name} · ${categoryLabel(selectedProduct.category)}`;
   $('#order-product-description').textContent = selectedProduct.description || '';
   $('#order-product-description').hidden = !selectedProduct.description;
-  const quantityInput = $('#order-quantity');
+  let quantityInput = $('#order-quantity');
   const quantityField = $('#quantity-field');
+  const isPremiumPlan = selectedProduct.priceMode === 'fragment-ton' && selectedProduct.fragmentProduct === 'premium';
+  if (isPremiumPlan && quantityInput.tagName !== 'SELECT') {
+    const select = document.createElement('select');
+    select.id = 'order-quantity';
+    select.required = true;
+    quantityInput.replaceWith(select);
+    quantityInput = select;
+  } else if (!isPremiumPlan && quantityInput.tagName !== 'INPUT') {
+    const input = document.createElement('input');
+    input.id = 'order-quantity';
+    input.type = 'number';
+    input.inputMode = 'decimal';
+    input.required = true;
+    quantityInput.replaceWith(input);
+    quantityInput = input;
+  }
   const min = Number(selectedProduct.minQuantity || 1);
   const max = Number(selectedProduct.maxQuantity || 1000000);
   const step = Number(selectedProduct.quantityStep || 1);
-  quantityInput.min = String(min);
-  quantityInput.max = String(max);
-  quantityInput.step = String(step);
-  quantityInput.value = String(min);
+  if (isPremiumPlan) {
+    quantityInput.innerHTML = [3, 6, 12].map((months) => `<option value="${months}">${faNum(months)} ماه</option>`).join('');
+    quantityInput.value = '3';
+    $('#quantity-field label').textContent = 'مدت اشتراک';
+  } else {
+    quantityInput.min = String(min);
+    quantityInput.max = String(max);
+    quantityInput.step = String(step);
+    quantityInput.value = String(min);
+    $('#quantity-field label').textContent = 'مقدار';
+  }
   const isSingle = min === 1 && max === 1;
   quantityField.hidden = isSingle;
-  $('#quantity-help').textContent = isSingle ? 'برای این خدمت یک مورد ثبت می‌شود.' : `مقدار مجاز: ${formatQuantity(min)} تا ${formatQuantity(max)} ${selectedProduct.unit || 'واحد'}؛ گام ${formatQuantity(step)}.`;
+  $('#quantity-help').textContent = isSingle
+    ? 'برای این خدمت یک مورد ثبت می‌شود.'
+    : isPremiumPlan
+      ? 'یکی از طرح‌های ۳، ۶ یا ۱۲ ماهه را انتخاب کن؛ قیمت نهایی با نرخ روز محاسبه می‌شود.'
+      : `مقدار مجاز: ${formatQuantity(min)} تا ${formatQuantity(max)} ${selectedProduct.unit || 'واحد'}؛ گام ${formatQuantity(step)}.`;
   const isCrypto = selectedProduct.category === 'crypto';
   const isLiveCrypto = isCrypto && selectedProduct.priceMode === 'tabdeal';
   const usesLiveQuote = isLivePriceMode(selectedProduct.priceMode);
@@ -368,7 +399,8 @@ $('#products-grid')?.addEventListener('click', (event) => {
   if (button) openOrder(button.dataset.orderProduct);
 });
 $$('[data-order-close]').forEach((element) => element.addEventListener('click', closeOrderModal));
-$('#order-quantity')?.addEventListener('input', updatePricePreview);
+$('#quantity-field')?.addEventListener('input', updatePricePreview);
+$('#quantity-field')?.addEventListener('change', updatePricePreview);
 $('#order-network')?.addEventListener('change', updatePricePreview);
 $('#order-memo-not-required')?.addEventListener('change', () => syncMemoInput());
 $('#order-track-now')?.addEventListener('click', () => {
@@ -390,6 +422,7 @@ window.addEventListener('keydown', (event) => { if (event.key === 'Escape') { cl
 function validQuantity(product, raw) {
   if (product.minQuantity === 1 && product.maxQuantity === 1) return 1;
   const value = Number(faDigitsToEn(raw));
+  if (product.priceMode === 'fragment-ton' && product.fragmentProduct === 'premium' && ![3, 6, 12].includes(value)) return null;
   const min = Number(product.minQuantity || 1);
   const max = Number(product.maxQuantity || 1000000);
   const step = Number(product.quantityStep || 1);

@@ -89,6 +89,28 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
   tabdealMock.listen(0, '127.0.0.1');
   await once(tabdealMock, 'listening');
   const upstreamPort = tabdealMock.address().port;
+  const fragmentCalls = [];
+  const fragmentMock = createHttpServer((req, res) => {
+    fragmentCalls.push({ method: req.method, pathname: new URL(req.url || '/', 'http://fragment.test').pathname, headers: req.headers });
+    res.setHeader('content-type', 'application/json');
+    if (req.method !== 'GET' || req.url !== '/api/v1/prices') {
+      res.writeHead(404);
+      res.end(JSON.stringify({ error: 'not found' }));
+      return;
+    }
+    res.end(JSON.stringify({
+      success: true,
+      stars: { price_per_star_ton: '0.0012', price_per_star_usdt_ton: '0.018' },
+      premium: {
+        '3_months': { base_ton: '2', base_usdt_ton: '30' },
+        '6_months': { base_ton: '3.8', base_usdt_ton: '57' },
+        '12_months': { base_ton: '7', base_usdt_ton: '105' },
+      },
+    }));
+  });
+  fragmentMock.listen(0, '127.0.0.1');
+  await once(fragmentMock, 'listening');
+  const fragmentPort = fragmentMock.address().port;
   const setupToken = randomBytes(32).toString('hex');
   const base = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, [SERVER_FILE], {
@@ -101,6 +123,7 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
       SITE_DOMAIN: 'vortexnett.shop',
       NODE_ENV: 'test',
       TABDEAL_API_BASE_URL: `http://127.0.0.1:${upstreamPort}`,
+      FRAGMENT_PRICES_API_BASE_URL: `http://127.0.0.1:${fragmentPort}`,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -140,11 +163,32 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     assert.equal(catalog.data.products.length, 7);
     assert.ok(catalog.data.products.every((product) => ['telegram', 'crypto'].includes(product.category)));
     assert.ok(catalog.data.products.every((product) => product.enabled === true));
+    const publicStars = catalog.data.products.find((product) => product.id === 'tg-stars');
+    const publicPremium = catalog.data.products.find((product) => product.id === 'tg-premium');
+    assert.equal(publicStars.priceMode, 'fragment-ton');
+    assert.equal(publicStars.fragmentProduct, 'stars');
+    assert.equal(publicPremium.priceMode, 'fragment-ton');
+    assert.equal(publicPremium.fragmentProduct, 'premium');
+    assert.equal(publicPremium.minQuantity, 3);
+    assert.equal(publicPremium.maxQuantity, 12);
+    assert.equal(publicPremium.quantityStep, 3);
+    assert.equal('tonMarketSymbol' in publicStars, false, 'internal market symbols must not be exposed');
+    assert.equal('profitTomanPerUnit' in publicStars, false, 'internal margin settings must not be exposed');
     const adminCatalog = await call(base, '/api/admin/products', { cookie: adminCookie });
     assert.ok(adminCatalog.data.products.every((product) => product.enabled === true));
     const initialAdminSettings = await call(base, '/api/admin/settings', { cookie: adminCookie });
-    assert.equal(initialAdminSettings.data.tabdealEnabled, false, 'live prices should be opt-in');
+    assert.equal(initialAdminSettings.data.tabdealEnabled, false, 'generic Tabdeal prices should remain opt-in');
+    assert.equal(initialAdminSettings.data.fragmentPricingEnabled, true, 'read-only Fragment pricing should be enabled by default');
     assert.equal(initialAdminSettings.data.tabdealCredentialsConfigured, false);
+    const fragmentTest = await call(base, '/api/admin/fragment/test-prices', { cookie: adminCookie });
+    assert.equal(fragmentTest.status, 200, `${JSON.stringify(fragmentTest.data)}\\n${logs}`);
+    assert.equal(fragmentTest.data.starsPerStarTon, '0.0012');
+    assert.deepEqual(fragmentTest.data.premiumTon, { '3': '2', '6': '3.8', '12': '7' });
+    assert.equal(fragmentCalls.length, 1);
+    assert.equal(fragmentCalls[0].method, 'GET');
+    assert.equal(fragmentCalls[0].pathname, '/api/v1/prices');
+    assert.equal('authorization' in fragmentCalls[0].headers, false);
+    assert.equal('cookie' in fragmentCalls[0].headers, false);
     assert.equal('tabdealApiKey' in initialAdminSettings.data, false);
     assert.equal('tabdealApiSecret' in initialAdminSettings.data, false);
     const storedCredentials = await call(base, '/api/admin/settings', {
@@ -170,7 +214,7 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
 
     const quoteOrder = await call(base, '/api/orders', {
       method: 'POST',
-      body: { productId: 'tg-stars', quantity: 100, contact: '@test_customer', destination: '@test_channel delivery notes' },
+      body: { productId: 'tg-channel', quantity: 1, contact: '@test_customer', destination: '@test_channel delivery notes' },
     });
     assert.equal(quoteOrder.status, 201);
     assert.match(quoteOrder.data.code, /^CX-[A-Z2-9]{10}$/);
@@ -314,12 +358,51 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     assert.equal(enabledTabdeal.status, 200);
     const liveRates = await call(base, '/api/prices');
     assert.equal(liveRates.status, 200);
+    const fragmentStarsRate = liveRates.data.prices.find((price) => price.productId === 'tg-stars');
+    assert.equal(fragmentStarsRate.available, true, `${JSON.stringify(liveRates.data)}\\n${logs}`);
+    assert.equal(fragmentStarsRate.sellUnitRateToman, '4200');
+    assert.equal('fragmentBasePriceTon' in fragmentStarsRate, false);
+    const fragmentPremiumRate = liveRates.data.prices.find((price) => price.productId === 'tg-premium');
+    assert.equal(fragmentPremiumRate.available, true);
+    assert.equal(fragmentPremiumRate.startingMonths, 3);
+    assert.equal(fragmentPremiumRate.startingPriceToman, 7000000);
+    assert.equal('premiumTon' in fragmentPremiumRate, false);
     const liveRate = liveRates.data.prices.find((price) => price.productId === 'live-usdt');
     assert.equal(liveRate.available, true, `${JSON.stringify(liveRates.data)}\n${JSON.stringify(upstreamCalls)}\n${logs}`);
     assert.equal(liveRate.sellUnitRateToman, '102500');
     assert.equal('basePrice' in liveRate, false);
     assert.equal('baseUnitPriceToman' in liveRate, false);
     assert.equal('marketSymbol' in liveRate, false);
+    const fragmentStarsQuote = await call(base, `/api/quotes?${new URLSearchParams({ productId: 'tg-stars', quantity: '100' })}`);
+    assert.equal(fragmentStarsQuote.status, 200, `${JSON.stringify(fragmentStarsQuote.data)}\\n${logs}`);
+    assert.equal(fragmentStarsQuote.data.totalToman, 420000);
+    assert.equal('sellUnitRateToman' in fragmentStarsQuote.data, false);
+    assert.equal('fragmentBasePriceTon' in fragmentStarsQuote.data, false);
+    assert.equal('profitTomanPerUnit' in fragmentStarsQuote.data, false);
+    const fragmentPremiumThree = await call(base, `/api/quotes?${new URLSearchParams({ productId: 'tg-premium', quantity: '3' })}`);
+    assert.equal(fragmentPremiumThree.status, 200);
+    assert.equal(fragmentPremiumThree.data.totalToman, 7000000);
+    const fragmentPremiumSix = await call(base, `/api/quotes?${new URLSearchParams({ productId: 'tg-premium', quantity: '6' })}`);
+    assert.equal(fragmentPremiumSix.status, 200);
+    assert.equal(fragmentPremiumSix.data.totalToman, 13300000);
+    assert.equal((await call(base, `/api/quotes?${new URLSearchParams({ productId: 'tg-premium', quantity: '9' })}`)).status, 400);
+    assert.equal((await call(base, `/api/quotes?${new URLSearchParams({ productId: 'tg-stars', quantity: '49' })}`)).status, 400);
+    const fragmentOrder = await call(base, '/api/orders', {
+      method: 'POST', body: {
+        productId: 'tg-stars', quantity: 100, contact: '@fragment_customer', destination: '@telegram_user',
+        quoteToken: fragmentStarsQuote.data.quoteToken,
+      },
+    });
+    assert.equal(fragmentOrder.status, 201);
+    assert.equal(fragmentOrder.data.totalToman, 420000);
+    assert.equal('fragmentBasePriceTon' in fragmentOrder.data, false);
+    assert.equal('profitTomanPerUnit' in fragmentOrder.data, false);
+    const fragmentTracked = await call(base, '/api/orders/track', {
+      method: 'POST', body: { code: fragmentOrder.data.code, secret: fragmentOrder.data.trackSecret },
+    });
+    assert.equal(fragmentTracked.status, 200);
+    assert.equal(fragmentTracked.data.totalToman, 420000);
+    assert.equal('fragmentBasePriceTon' in fragmentTracked.data, false);
     const liveGramRate = liveRates.data.prices.find((price) => price.productId === 'live-gram');
     assert.equal(liveGramRate.available, true, `${JSON.stringify(liveRates.data)}\n${logs}`);
     assert.equal(liveGramRate.sellUnitRateToman, '227144.1');
@@ -409,6 +492,10 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     assert.equal(adminTelegramTonOrder.tonCostPerUnit, 2);
     assert.equal(adminTelegramTonOrder.profitTomanPerUnit, 50000);
     assert.equal(adminTelegramTonOrder.tonMarketPriceToman, tonTradePrice);
+    const adminFragmentOrder = liveAdminOrders.data.orders.find((order) => order.code === fragmentOrder.data.code);
+    assert.equal(adminFragmentOrder.fragmentBasePriceTon, '0.12');
+    assert.equal(adminFragmentOrder.fragmentProduct, 'stars');
+    assert.equal(adminFragmentOrder.tonMarketPriceToman, tonTradePrice);
     const liveTrackedOrder = await call(base, '/api/orders/track', {
       method: 'POST', body: { code: liveOrder.data.code, secret: liveOrder.data.trackSecret },
     });
@@ -424,21 +511,24 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     assert.ok(upstreamCalls.some((entry) => entry.pathname === '/r/api/v1/exchangeInfo'));
     assert.ok(upstreamCalls.some((entry) => entry.pathname === '/r/api/v1/trades' && new URLSearchParams(entry.search).get('symbol') === 'USDTIRT'));
     assert.ok(upstreamCalls.every((entry) => !entry.headers['x-mbx-apikey'] && !entry.headers['signature']), 'public NONE endpoints must not receive API credentials');
+    assert.ok(fragmentCalls.every((entry) => entry.method === 'GET' && entry.pathname === '/api/v1/prices'), 'Fragment integration must remain read-only');
+    assert.ok(fragmentCalls.every((entry) => !entry.headers.authorization && !entry.headers.cookie), 'Fragment price checks must not receive wallet or session credentials');
     await wait(3_100);
     latestTradeTime = Date.now() - 61_000;
     const staleQuote = await call(base, `/api/quotes?${quoteQuery}`);
     assert.equal(staleQuote.status, 503, 'a last trade older than the freshness window must not produce a quote');
     const disableTabdeal = await call(base, '/api/admin/settings', {
       method: 'POST', cookie: adminCookie,
-      body: { supportTelegram: '', paymentInstructions: '', tabdealEnabled: false },
+      body: { supportTelegram: '', paymentInstructions: '', tabdealEnabled: false, fragmentPricingEnabled: false },
     });
     assert.equal(disableTabdeal.status, 200);
     assert.deepEqual((await call(base, '/api/prices')).data.prices, []);
     assert.equal((await call(base, `/api/quotes?${quoteQuery}`)).status, 503);
+    assert.equal((await call(base, `/api/quotes?${new URLSearchParams({ productId: 'tg-stars', quantity: '100' })}`)).status, 503);
 
     const settings = await call(base, '/api/admin/settings', {
       method: 'POST', cookie: adminCookie,
-      body: { supportTelegram: '@coinvexi_help', paymentInstructions: 'پرداخت فقط پس از تأیید پشتیبانی.', tabdealEnabled: true },
+      body: { supportTelegram: '@coinvexi_help', paymentInstructions: 'پرداخت فقط پس از تأیید پشتیبانی.', tabdealEnabled: true, fragmentPricingEnabled: true },
     });
     assert.equal(settings.status, 200);
     const publicConfig = await call(base, '/api/config');
@@ -488,5 +578,6 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     }
     await rm(dataDir, { recursive: true, force: true });
     await new Promise((resolve) => tabdealMock.close(() => resolve()));
+    await new Promise((resolve) => fragmentMock.close(() => resolve()));
   }
 });
