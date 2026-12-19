@@ -252,9 +252,18 @@
           <div><small>موجودی قابل استفاده</small><b><span id="wallet-available"></span> تومان</b></div>
           <button type="button" class="btn btn-ghost btn-small" id="wallet-logout">خروج</button>
         </div>
-        <div id="wallet-order-payment-info" class="wallet-action-card" hidden></div>
-        <div class="wallet-action-grid">
-          <section class="wallet-action-card">
+        <div class="wallet-sections-heading"><h3>بخش‌های کیف پول</h3><small>برای ورود، بخش موردنظرت را انتخاب کن</small></div>
+        <nav id="wallet-sections-nav" class="wallet-nav-grid" role="tablist" aria-label="بخش‌های کیف پول">
+          <button id="wallet-tab-topup" class="wallet-nav-button is-active" type="button" role="tab" aria-controls="wallet-panel-topup" aria-selected="true" tabindex="0" data-wallet-tab="topup"><span class="wallet-nav-icon" aria-hidden="true">＋</span><span class="wallet-nav-copy"><b>شارژ کیف پول</b><small>کارت‌به‌کارت</small></span></button>
+          <button id="wallet-tab-withdrawal" class="wallet-nav-button" type="button" role="tab" aria-controls="wallet-panel-withdrawal" aria-selected="false" tabindex="-1" data-wallet-tab="withdrawal"><span class="wallet-nav-icon" aria-hidden="true">↗</span><span class="wallet-nav-copy"><b>برداشت به کارت</b><small>درخواست برداشت</small></span></button>
+          <button id="wallet-tab-ton-sale" class="wallet-nav-button" type="button" role="tab" aria-controls="wallet-panel-ton-sale" aria-selected="false" tabindex="-1" data-wallet-tab="ton-sale"><span class="wallet-nav-icon" aria-hidden="true">TON</span><span class="wallet-nav-copy"><b>فروش TON</b><small>دریافت تومان</small></span></button>
+          <button id="wallet-tab-orders" class="wallet-nav-button" type="button" role="tab" aria-controls="wallet-panel-orders" aria-selected="false" tabindex="-1" data-wallet-tab="orders"><span class="wallet-nav-icon" aria-hidden="true">▤</span><span class="wallet-nav-copy"><b>سفارش‌ها</b><small>پیگیری و پرداخت</small></span></button>
+          <button id="wallet-tab-ton-sales" class="wallet-nav-button" type="button" role="tab" aria-controls="wallet-panel-ton-sales" aria-selected="false" tabindex="-1" data-wallet-tab="ton-sales"><span class="wallet-nav-icon" aria-hidden="true">◈</span><span class="wallet-nav-copy"><b>درخواست‌های TON</b><small>ثبت هش و وضعیت</small></span></button>
+          <button id="wallet-tab-fiat-requests" class="wallet-nav-button" type="button" role="tab" aria-controls="wallet-panel-fiat-requests" aria-selected="false" tabindex="-1" data-wallet-tab="fiat-requests"><span class="wallet-nav-icon" aria-hidden="true">↔</span><span class="wallet-nav-copy"><b>شارژ و برداشت‌ها</b><small>درخواست‌های بانکی</small></span></button>
+          <button id="wallet-tab-ledger" class="wallet-nav-button" type="button" role="tab" aria-controls="wallet-panel-ledger" aria-selected="false" tabindex="-1" data-wallet-tab="ledger"><span class="wallet-nav-icon" aria-hidden="true">≡</span><span class="wallet-nav-copy"><b>گردش حساب</b><small>تاریخچه تراکنش</small></span></button>
+        </nav>
+        <section id="wallet-panel-topup" class="wallet-panel" role="tabpanel" aria-labelledby="wallet-tab-topup" tabindex="0" data-wallet-panel="topup">
+          <div class="wallet-action-card">
             <h3>شارژ با کارت‌به‌کارت</h3>
             <p>مبلغ را به کارت زیر واریز کن و فقط چهار رقم پایانی کارت مبدأ را ثبت کن. این چهار رقم فقط برای تطبیق است؛ اعتبار بعد از تأیید واقعی واریز توسط مدیر افزوده می‌شود.</p>
             <div class="wallet-card-destination"><span>شماره کارت مقصد</span><b id="wallet-payment-card-number" dir="ltr"></b><span>به نام</span><b id="wallet-payment-card-holder"></b><button type="button" class="btn btn-ghost btn-small" id="wallet-copy-payment-card">کپی شماره کارت</button></div>
@@ -263,8 +272,10 @@
               <div class="field"><label for="wallet-topup-last4">چهار رقم پایانی کارت مبدأ</label><input id="wallet-topup-last4" type="text" inputmode="numeric" maxlength="4" autocomplete="off" required /></div>
               <button class="btn btn-primary" type="submit">ثبت درخواست شارژ</button>
             </form>
-          </section>
-          <section class="wallet-action-card">
+          </div>
+        </section>
+        <section id="wallet-panel-withdrawal" class="wallet-panel" role="tabpanel" aria-labelledby="wallet-tab-withdrawal" tabindex="0" data-wallet-panel="withdrawal" hidden>
+          <div class="wallet-action-card">
             <h3>برداشت به کارت</h3>
             <p>درخواست برای بررسی مدیر ثبت می‌شود؛ موجودی فقط پس از انتقال بانکی دستی کسر می‌شود، اما مبلغ در انتظار برداشت برای خرج‌کردن دوباره رزرو خواهد بود.</p>
             <form id="wallet-withdrawal-form" novalidate>
@@ -273,8 +284,10 @@
               <div class="field"><label for="wallet-withdrawal-holder">نام صاحب کارت</label><input id="wallet-withdrawal-holder" type="text" maxlength="80" autocomplete="name" required /></div>
               <button class="btn btn-primary" type="submit">ثبت درخواست برداشت</button>
             </form>
-          </section>
-          <section class="wallet-action-card wallet-action-card--wide">
+          </div>
+        </section>
+        <section id="wallet-panel-ton-sale" class="wallet-panel" role="tabpanel" aria-labelledby="wallet-tab-ton-sale" tabindex="0" data-wallet-panel="ton-sale" hidden>
+          <div class="wallet-action-card">
             <h3>فروش گرام (تون سابق) · TON بومی</h3>
             <p>نرخ از بازار فعال TON/IRT در Tabdeal گرفته و هنگام ثبت درخواست برای همیشه قفل می‌شود. پس از انتقال به نشانی نمایش‌داده‌شده، شناسه تراکنش را ثبت کن؛ اعتبار پس از بررسی دستی مدیر به کیف پول افزوده می‌شود.</p>
             <form id="wallet-ton-sale-form" novalidate>
@@ -282,12 +295,21 @@
               <button class="btn btn-primary" type="submit">ثبت درخواست فروش TON</button>
             </form>
             <div id="wallet-ton-sale-created" class="wallet-sale-created" hidden></div>
-          </section>
-        </div>
-        <section class="wallet-request-section"><h3>سفارش‌های حساب</h3><div id="wallet-orders-list" class="wallet-request-list"></div></section>
-        <section class="wallet-request-section"><h3>درخواست‌های فروش TON</h3><div id="wallet-ton-sales-list" class="wallet-request-list"></div></section>
-        <section class="wallet-request-section"><h3>شارژها و برداشت‌ها</h3><div id="wallet-fiat-requests-list" class="wallet-request-list"></div></section>
-        <section class="wallet-request-section"><h3>گردش کیف پول</h3><div id="wallet-ledger-list" class="wallet-request-list"></div></section>
+          </div>
+        </section>
+        <section id="wallet-panel-orders" class="wallet-panel" role="tabpanel" aria-labelledby="wallet-tab-orders" tabindex="0" data-wallet-panel="orders" hidden>
+          <div id="wallet-order-payment-info" class="wallet-action-card wallet-order-payment-info" hidden></div>
+          <section class="wallet-request-section"><h3>سفارش‌های حساب</h3><div id="wallet-orders-list" class="wallet-request-list"></div></section>
+        </section>
+        <section id="wallet-panel-ton-sales" class="wallet-panel" role="tabpanel" aria-labelledby="wallet-tab-ton-sales" tabindex="0" data-wallet-panel="ton-sales" hidden>
+          <section class="wallet-request-section"><h3>درخواست‌های فروش TON</h3><div id="wallet-ton-sales-list" class="wallet-request-list"></div></section>
+        </section>
+        <section id="wallet-panel-fiat-requests" class="wallet-panel" role="tabpanel" aria-labelledby="wallet-tab-fiat-requests" tabindex="0" data-wallet-panel="fiat-requests" hidden>
+          <section class="wallet-request-section"><h3>شارژها و برداشت‌ها</h3><div id="wallet-fiat-requests-list" class="wallet-request-list"></div></section>
+        </section>
+        <section id="wallet-panel-ledger" class="wallet-panel" role="tabpanel" aria-labelledby="wallet-tab-ledger" tabindex="0" data-wallet-panel="ledger" hidden>
+          <section class="wallet-request-section"><h3>گردش کیف پول</h3><div id="wallet-ledger-list" class="wallet-request-list"></div></section>
+        </section>
       </div>
       <p id="wallet-modal-status" class="form-status" role="status" aria-live="polite"></p>
     </div>

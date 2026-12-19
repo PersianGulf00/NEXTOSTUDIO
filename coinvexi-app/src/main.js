@@ -144,6 +144,7 @@ let walletNextAction = '';
 let pendingTrackPayment = null;
 let activeTrackCredentials = null;
 let walletOrderPaymentInfo = null;
+let activeWalletPanel = 'topup';
 const categoryLabel = (category) => category === 'crypto' ? 'ارز دیجیتال' : 'خدمات تلگرام';
 const productIconBrand = (product) => {
   const identity = searchKey(`${product.id} ${product.name} ${product.unit}`);
@@ -250,11 +251,43 @@ function selectWalletAuthMode(mode = 'login') {
     button.setAttribute('aria-pressed', String(selected));
   });
 }
+function selectWalletPanel(name = 'topup') {
+  const tabs = $$('[data-wallet-tab]');
+  if (!tabs.some((tab) => tab.dataset.walletTab === name)) return;
+  activeWalletPanel = name;
+  tabs.forEach((tab) => {
+    const selected = tab.dataset.walletTab === name;
+    tab.classList.toggle('is-active', selected);
+    tab.setAttribute('aria-selected', String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+  });
+  $$('[data-wallet-panel]').forEach((panel) => {
+    panel.hidden = panel.dataset.walletPanel !== name;
+  });
+}
+const walletSectionsNav = $('#wallet-sections-nav');
+walletSectionsNav.addEventListener('click', (event) => {
+  const tab = event.target.closest('[data-wallet-tab]');
+  if (tab) selectWalletPanel(tab.dataset.walletTab);
+});
+walletSectionsNav.addEventListener('keydown', (event) => {
+  const tabs = $$('[data-wallet-tab]');
+  const currentTab = event.target.closest('[data-wallet-tab]');
+  if (!currentTab || !['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+  const currentIndex = tabs.indexOf(currentTab);
+  const rtl = getComputedStyle(walletSectionsNav).direction === 'rtl';
+  const delta = event.key === 'ArrowLeft' ? (rtl ? 1 : -1) : event.key === 'ArrowRight' ? (rtl ? -1 : 1) : 0;
+  const nextIndex = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (currentIndex + delta + tabs.length) % tabs.length;
+  event.preventDefault();
+  selectWalletPanel(tabs[nextIndex].dataset.walletTab);
+  tabs[nextIndex].focus();
+});
 function renderWallet() {
   const authenticated = walletState.authenticated === true;
   $('#wallet-auth-view').hidden = authenticated;
   $('#wallet-dashboard').hidden = !authenticated;
   if (!authenticated) return;
+  selectWalletPanel(activeWalletPanel);
   $('#wallet-username').textContent = walletState.username || '';
   $('#wallet-balance').textContent = faNum(walletState.balanceToman);
   $('#wallet-available').textContent = faNum(walletState.availableToman);
@@ -305,6 +338,7 @@ function closeWalletModal() {
 function openWalletModal(action = '') {
   if (!walletModal) return;
   walletNextAction = action;
+  if (action === 'ton-sale') selectWalletPanel('ton-sale');
   selectWalletAuthMode('login');
   walletModal.hidden = false;
   document.body.style.overflow = 'hidden';
