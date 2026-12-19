@@ -174,17 +174,17 @@ const isLivePriceMode = (mode) => ['tabdeal', 'telegram-ton', 'fragment-ton'].in
 const priceLabel = (product) => {
   if (product.priceMode === 'ton-sell') {
     const price = livePrices.get(product.id);
-    return price?.available ? `${faNum(price.sellUnitRateToman, 2)} تومان / TON` : 'فعلاً ناموجود';
+    return price?.available ? `${faNum(price.sellUnitRateToman)} تومان` : 'فعلاً ناموجود';
   }
   if (isLivePriceMode(product.priceMode)) {
     const price = livePrices.get(product.id);
     if (!price?.available) return 'فعلاً ناموجود';
     if (product.priceMode === 'fragment-ton' && product.fragmentProduct === 'premium') {
-      return `از ${faNum(price.startingPriceToman)} تومان`;
+      return `${faNum(price.startingPriceToman)} تومان`;
     }
-    return `${faNum(price.sellUnitRateToman, 2)} تومان / ${esc(product.unit || 'واحد')}`;
+    return `${faNum(price.sellUnitRateToman)} تومان`;
   }
-  if (product.priceMode === 'fixed' && Number(product.priceToman) > 0) return `${faNum(product.priceToman)} تومان / ${esc(product.unit || 'واحد')}`;
+  if (product.priceMode === 'fixed' && Number(product.priceToman) > 0) return `${faNum(product.priceToman)} تومان`;
   return 'قیمت پس از استعلام';
 };
 
