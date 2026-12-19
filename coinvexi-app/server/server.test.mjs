@@ -193,10 +193,19 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     assert.equal(fixedOrder.status, 201);
     assert.equal(fixedOrder.data.totalToman, 2750);
 
+    const allMarketsResponse = await call(base, '/api/admin/tabdeal/markets', { cookie: adminCookie });
+    assert.equal(allMarketsResponse.status, 200);
+    assert.deepEqual(allMarketsResponse.data.markets.map((market) => market.baseAsset), ['USDT', 'BTC']);
     const marketsResponse = await call(base, '/api/admin/tabdeal/markets?baseAsset=USDT', { cookie: adminCookie });
     assert.equal(marketsResponse.status, 200);
     assert.deepEqual(marketsResponse.data.markets.map((market) => market.symbol), ['USDTIRT']);
     assert.equal(marketsResponse.data.markets[0].tabdealSymbol, 'USDT_IRT');
+    const liveMarketTest = await call(base, `/api/admin/tabdeal/test-rate?${new URLSearchParams({ baseAsset: 'USDT', symbol: 'USDTIRT' })}`, { cookie: adminCookie });
+    assert.equal(liveMarketTest.status, 200);
+    assert.equal(liveMarketTest.data.priceToman, currentTradePrice);
+    assert.equal(liveMarketTest.data.baseAsset, 'USDT');
+    const mismatchedMarketTest = await call(base, `/api/admin/tabdeal/test-rate?${new URLSearchParams({ baseAsset: 'BTC', symbol: 'USDTIRT' })}`, { cookie: adminCookie });
+    assert.equal(mismatchedMarketTest.status, 400, 'the diagnostic must reject a mismatched asset and pair');
     const badQuoteMarket = await call(base, '/api/admin/products', {
       method: 'POST', cookie: adminCookie,
       body: {

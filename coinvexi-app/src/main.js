@@ -136,6 +136,7 @@ let allProducts = [];
 const livePrices = new Map();
 let activeFilter = 'all';
 let selectedProduct = null;
+const searchKey = (value) => String(value ?? '').normalize('NFKC').toLocaleLowerCase('fa').replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').trim();
 let lastOrderCredentials = null;
 const categoryLabel = (category) => category === 'crypto' ? 'ارز دیجیتال' : 'خدمات تلگرام';
 const productIcon = (product) => {
@@ -157,9 +158,18 @@ const priceLabel = (product) => {
 function renderProducts() {
   const grid = $('#products-grid');
   if (!grid) return;
-  const visible = allProducts.filter((product) => activeFilter === 'all' || product.category === activeFilter);
+  const query = searchKey($('#product-search')?.value);
+  const visible = allProducts.filter((product) => {
+    const inCategory = activeFilter === 'all' || product.category === activeFilter;
+    const searchable = searchKey(`${product.name} ${product.unit} ${product.description}`);
+    return inCategory && (!query || searchable.includes(query));
+  });
+  const count = $('#catalog-count');
+  if (count) count.textContent = query ? `${faNum(visible.length)} محصول پیدا شد.` : '';
   if (!visible.length) {
-    grid.innerHTML = '<p class="news-empty">در این دسته فعلاً محصول فعالی ثبت نشده است.</p>';
+    grid.innerHTML = query
+      ? '<p class="news-empty">محصولی با این عبارت پیدا نشد؛ نام یا نماد کوتاه‌تری جست‌وجو کن.</p>'
+      : '<p class="news-empty">در این دسته فعلاً محصول فعالی ثبت نشده است.</p>';
     return;
   }
   grid.innerHTML = visible.map((product) => `
@@ -181,6 +191,7 @@ $$('[data-filter]').forEach((button) => button.addEventListener('click', () => {
   });
   renderProducts();
 }));
+$('#product-search')?.addEventListener('input', renderProducts);
 
 const statusText = (element, text, ok = false) => {
   if (!element) return;

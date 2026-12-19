@@ -698,6 +698,22 @@ const server = http.createServer(async (req, res) => {
           .map((market) => ({ symbol: market.symbol, tabdealSymbol: market.tabdealSymbol || '', baseAsset: market.baseAsset, quoteAsset: market.quoteAsset, status: market.status }));
         return sendJson(res, 200, { markets: available });
       }
+      if (pathname === '/api/admin/tabdeal/test-rate' && req.method === 'GET') {
+        if (rateLimited(`tabdeal-test-rate:${clientIp(req)}`, 30, 15 * 60 * 1000)) return sendJson(res, 429, { error: 'درخواست‌های آزمون نرخ زیاد است؛ کمی بعد دوباره تلاش کن.' });
+        const baseAsset = cleanText(url.searchParams.get('baseAsset') || '', 12).toUpperCase();
+        const marketSymbol = cleanText(url.searchParams.get('symbol') || '', 30).toUpperCase();
+        if (!/^[A-Z0-9]{2,12}$/.test(baseAsset) || !/^[A-Z0-9_]{3,30}$/.test(marketSymbol))
+          return sendJson(res, 400, { error: 'نماد ارز و بازار معتبر نیست.' });
+        const markets = await getTabdealMarkets();
+        const market = markets.find((item) => item.symbol === marketSymbol || item.tabdealSymbol === marketSymbol);
+        if (!validateTabdealMarket(market, { unit: baseAsset })) return sendJson(res, 400, { error: 'این بازار فعال IRT با نماد ارز انتخاب‌شده سازگار نیست.' });
+        try {
+          const trade = await getTabdealTradePrice({ unit: baseAsset, marketSymbol: market.symbol });
+          return sendJson(res, 200, { marketSymbol: market.symbol, baseAsset, quoteAsset: 'IRT', priceToman: trade.price, lastTradeAt: new Date(trade.time).toISOString() });
+        } catch {
+          return sendJson(res, 503, { error: 'فهرست بازارها دریافت می‌شود، اما معاملهٔ تازه برای این بازار از endpoint نرخ Tabdeal دریافت نشد. بازار یا تازگی معاملات را بررسی کن.' });
+        }
+      }
       if (pathname === '/api/admin/products' && req.method === 'GET') return sendJson(res, 200, { products: products.map(adminProduct) });
       if (pathname === '/api/admin/products' && req.method === 'POST') {
         const body = await readBody(req);

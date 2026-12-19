@@ -96,11 +96,18 @@
         <p class="section-label"><span>۰۱</span> — فروشگاه</p>
         <h2 class="section-title">انتخاب کن،<br /><em>با خیال روشن سفارش بده</em></h2>
         <p class="section-sub">فهرست اولیه شامل خدمات تلگرام و چند رمزارز رایج است. قیمت‌های لحظه‌ای یا روش پرداخت تا زمانی که مدیریت تنظیمشان نکرده باشد نمایش داده نمی‌شوند؛ ابتدا درخواست می‌فرستی و مبلغ نهایی را تأیید می‌کنی.</p>
-        <div class="catalog-toolbar" role="group" aria-label="فیلتر محصولات">
-          <button class="filter-btn is-active" type="button" data-filter="all" aria-pressed="true">همه محصولات</button>
-          <button class="filter-btn" type="button" data-filter="telegram" aria-pressed="false">خدمات تلگرام</button>
-          <button class="filter-btn" type="button" data-filter="crypto" aria-pressed="false">ارز دیجیتال</button>
+        <div class="catalog-controls">
+          <label class="catalog-search" for="product-search">
+            <span>جست‌وجوی محصول</span>
+            <input id="product-search" type="search" autocomplete="off" placeholder="نام محصول یا نماد ارز؛ مثلاً TON" />
+          </label>
+          <div class="catalog-toolbar" role="group" aria-label="فیلتر محصولات">
+            <button class="filter-btn is-active" type="button" data-filter="all" aria-pressed="true">همه محصولات</button>
+            <button class="filter-btn" type="button" data-filter="telegram" aria-pressed="false">خدمات تلگرام</button>
+            <button class="filter-btn" type="button" data-filter="crypto" aria-pressed="false">ارز دیجیتال</button>
+          </div>
         </div>
+        <p id="catalog-count" class="catalog-count" aria-live="polite"></p>
         <div id="products-grid" class="coinvexi-grid" aria-live="polite">
           <p class="news-empty">در حال دریافت فهرست محصولات…</p>
         </div>
