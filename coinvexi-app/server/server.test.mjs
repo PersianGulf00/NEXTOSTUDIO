@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
 import { createServer as createHttpServer } from 'node:http';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -183,7 +183,13 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     const fragmentTest = await call(base, '/api/admin/fragment/test-prices', { cookie: adminCookie });
     assert.equal(fragmentTest.status, 200, `${JSON.stringify(fragmentTest.data)}\\n${logs}`);
     assert.equal(fragmentTest.data.starsPerStarTon, '0.0012');
+    assert.equal(fragmentTest.data.starsPerStarUsdt, '0.018');
     assert.deepEqual(fragmentTest.data.premiumTon, { '3': '2', '6': '3.8', '12': '7' });
+    assert.deepEqual(fragmentTest.data.premiumUsdt, { '3': '30', '6': '57', '12': '105' });
+    assert.equal(fragmentTest.data.conversions.stars.currency, 'TON');
+    assert.equal(fragmentTest.data.conversions.stars.marketSymbol, 'TONIRT');
+    assert.equal(fragmentTest.data.conversions.stars.unitPriceToman, '4200');
+    assert.equal(fragmentTest.data.conversions.premium.totalToman, 7000000);
     assert.equal(fragmentCalls.length, 1);
     assert.equal(fragmentCalls[0].method, 'GET');
     assert.equal(fragmentCalls[0].pathname, '/api/v1/prices');
@@ -336,6 +342,16 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     });
     assert.equal(telegramTonProduct.status, 201);
     assert.equal(telegramTonProduct.data.product.tonMarketSymbol, 'TONIRT');
+    const fragmentProductWithLegacyMarket = await call(base, '/api/admin/products', {
+      method: 'POST', cookie: adminCookie,
+      body: {
+        id: 'tg-fragment-legacy', category: 'telegram', name: 'Stars با بازار قدیمی', description: '', unit: 'ستاره',
+        priceMode: 'fragment-ton', fragmentProduct: 'stars', tonMarketSymbol: 'TONIRT', profitTomanPerUnit: 0,
+        minQuantity: 50, maxQuantity: 100000, quantityStep: 50, enabled: true,
+      },
+    });
+    assert.equal(fragmentProductWithLegacyMarket.status, 201);
+    assert.equal(fragmentProductWithLegacyMarket.data.product.tonMarketSymbol, '', 'Fragment pricing must ignore legacy manually selected TON markets');
     const tinyBtcProduct = await call(base, '/api/admin/products', {
       method: 'POST', cookie: adminCookie,
       body: {
@@ -403,6 +419,42 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     assert.equal(fragmentTracked.status, 200);
     assert.equal(fragmentTracked.data.totalToman, 420000);
     assert.equal('fragmentBasePriceTon' in fragmentTracked.data, false);
+
+    const tonMarketFixture = marketList.find((market) => market.symbol === 'TONIRT');
+    tonMarketFixture.status = 'BREAK';
+    tonMarketFixture.isSpotTradingAllowed = false;
+    const inactiveTonMarkets = await call(base, '/api/admin/tabdeal/markets?baseAsset=TON&refresh=1', { cookie: adminCookie });
+    assert.equal(inactiveTonMarkets.status, 200);
+    assert.deepEqual(inactiveTonMarkets.data.markets, []);
+    const fragmentFallbackTest = await call(base, '/api/admin/fragment/test-prices', { cookie: adminCookie });
+    assert.equal(fragmentFallbackTest.status, 200, `${JSON.stringify(fragmentFallbackTest.data)}\\n${logs}`);
+    assert.equal(fragmentFallbackTest.data.conversions.stars.currency, 'USDT');
+    assert.equal(fragmentFallbackTest.data.conversions.stars.marketSymbol, 'USDTIRT');
+    assert.equal(fragmentFallbackTest.data.conversions.stars.unitPriceToman, '1800');
+    assert.equal(fragmentFallbackTest.data.conversions.premium.currency, 'USDT');
+    assert.equal(fragmentFallbackTest.data.conversions.premium.totalToman, 3000000);
+    const fragmentFallbackRates = await call(base, '/api/prices');
+    assert.equal(fragmentFallbackRates.status, 200);
+    assert.equal(fragmentFallbackRates.data.prices.find((price) => price.productId === 'tg-stars').sellUnitRateToman, '1800');
+    assert.equal(fragmentFallbackRates.data.prices.find((price) => price.productId === 'tg-premium').startingPriceToman, 3000000);
+    const fragmentFallbackQuote = await call(base, `/api/quotes?${new URLSearchParams({ productId: 'tg-fragment-legacy', quantity: '100' })}`);
+    assert.equal(fragmentFallbackQuote.status, 200, `${JSON.stringify(fragmentFallbackQuote.data)}\\n${logs}`);
+    assert.equal(fragmentFallbackQuote.data.totalToman, 180000);
+    assert.equal('fragmentMarketSymbol' in fragmentFallbackQuote.data, false);
+    const fragmentFallbackOrder = await call(base, '/api/orders', {
+      method: 'POST', body: {
+        productId: 'tg-fragment-legacy', quantity: 100, contact: '@fragment_fallback_customer', destination: '@telegram_fallback_user',
+        quoteToken: fragmentFallbackQuote.data.quoteToken,
+      },
+    });
+    assert.equal(fragmentFallbackOrder.status, 201);
+    assert.equal(fragmentFallbackOrder.data.totalToman, 180000);
+    tonMarketFixture.status = 'TRADING';
+    tonMarketFixture.isSpotTradingAllowed = true;
+    const restoredTonMarkets = await call(base, '/api/admin/tabdeal/markets?baseAsset=TON&refresh=1', { cookie: adminCookie });
+    assert.equal(restoredTonMarkets.status, 200);
+    assert.deepEqual(restoredTonMarkets.data.markets.map((market) => market.symbol), ['TONIRT']);
+
     const liveGramRate = liveRates.data.prices.find((price) => price.productId === 'live-gram');
     assert.equal(liveGramRate.available, true, `${JSON.stringify(liveRates.data)}\n${logs}`);
     assert.equal(liveGramRate.sellUnitRateToman, '227144.1');
@@ -496,6 +548,12 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     assert.equal(adminFragmentOrder.fragmentBasePriceTon, '0.12');
     assert.equal(adminFragmentOrder.fragmentProduct, 'stars');
     assert.equal(adminFragmentOrder.tonMarketPriceToman, tonTradePrice);
+    const adminFragmentFallbackOrder = liveAdminOrders.data.orders.find((order) => order.code === fragmentFallbackOrder.data.code);
+    assert.equal(adminFragmentFallbackOrder.fragmentBasePriceCurrency, 'USDT');
+    assert.equal(adminFragmentFallbackOrder.fragmentMarketAsset, 'USDT');
+    assert.equal(adminFragmentFallbackOrder.fragmentMarketSymbol, 'USDTIRT');
+    assert.equal(adminFragmentFallbackOrder.fragmentMarketPriceToman, currentTradePrice);
+    assert.equal(adminFragmentFallbackOrder.totalToman, 180000);
     const liveTrackedOrder = await call(base, '/api/orders/track', {
       method: 'POST', body: { code: liveOrder.data.code, secret: liveOrder.data.trackSecret },
     });
@@ -579,5 +637,70 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     await rm(dataDir, { recursive: true, force: true });
     await new Promise((resolve) => tabdealMock.close(() => resolve()));
     await new Promise((resolve) => fragmentMock.close(() => resolve()));
+  }
+});
+
+test('clears obsolete saved TON markets from Fragment products at startup', { timeout: 10_000 }, async () => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'coinvexi-fragment-migration-'));
+  const port = await freePort();
+  const setupToken = randomBytes(32).toString('hex');
+  const productsFile = path.join(dataDir, 'coinvexi-products.json');
+  await writeFile(productsFile, JSON.stringify([{
+    id: 'legacy-fragment-stars', category: 'telegram', name: 'Stars', description: '', unit: 'ستاره',
+    priceMode: 'fragment-ton', fragmentProduct: 'stars', tonMarketSymbol: 'TONIRT',
+    profitTomanPerUnit: 0, priceToman: 0, minQuantity: 50, maxQuantity: 100000,
+    quantityStep: 50, enabled: true, networks: [],
+  }]));
+  const child = spawn(process.execPath, [SERVER_FILE], {
+    env: {
+      ...process.env,
+      API_PORT: String(port),
+      API_HOST: '127.0.0.1',
+      DATA_DIR: dataDir,
+      ADMIN_SETUP_TOKEN: setupToken,
+      NODE_ENV: 'test',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let logs = '';
+  child.stdout.setEncoding('utf8').on('data', (chunk) => { logs += chunk; });
+  child.stderr.setEncoding('utf8').on('data', (chunk) => { logs += chunk; });
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    let ready = false;
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      if (child.exitCode !== null) throw new Error(`API exited before starting:\n${logs}`);
+      try {
+        const health = await call(base, '/healthz');
+        if (health.status === 200 && health.data.ok) { ready = true; break; }
+      } catch { /* Wait until the child has bound its ephemeral port. */ }
+      await wait(50);
+    }
+    assert.ok(ready, `API did not start in time:\n${logs}`);
+    const setup = await call(base, '/api/admin/setup', {
+      method: 'POST', body: { setupToken, password: 'MigrationSecurePass123!' },
+    });
+    assert.equal(setup.status, 201, `${JSON.stringify(setup.data)}\\n${logs}`);
+    const adminCookie = cookieFrom(setup);
+    const adminProducts = await call(base, '/api/admin/products', { cookie: adminCookie });
+    assert.equal(adminProducts.status, 200);
+    assert.equal(adminProducts.data.products[0].tonMarketSymbol, '');
+    const persistedProducts = JSON.parse(await readFile(productsFile, 'utf8'));
+    assert.equal(persistedProducts[0].tonMarketSymbol, '', 'the obsolete market choice should be removed from disk');
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) {
+      const stopped = await new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(false), 2_000);
+        child.once('exit', () => { clearTimeout(timer); resolve(true); });
+        child.kill('SIGTERM');
+      });
+      if (!stopped && child.exitCode === null && child.signalCode === null) {
+        const forcedExit = once(child, 'exit');
+        child.kill('SIGKILL');
+        await forcedExit;
+      }
+    }
+    await rm(dataDir, { recursive: true, force: true });
   }
 });
