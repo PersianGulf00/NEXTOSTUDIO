@@ -16,6 +16,8 @@ const HOST = process.env.API_HOST || '127.0.0.1';
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const SETTINGS_FILE = path.join(DATA_DIR, 'coinvexi-settings.json');
 const TABDEAL_CREDENTIALS_FILE = path.join(DATA_DIR, 'coinvexi-tabdeal-credentials.json');
+const TELEGRAM_CREDENTIALS_FILE = path.join(DATA_DIR, 'coinvexi-telegram-credentials.json');
+const TELEGRAM_OUTBOX_FILE = path.join(DATA_DIR, 'coinvexi-telegram-outbox.json');
 const PRODUCTS_FILE = path.join(DATA_DIR, 'coinvexi-products.json');
 const ORDERS_FILE = path.join(DATA_DIR, 'coinvexi-orders.json');
 const WALLETS_FILE = path.join(DATA_DIR, 'coinvexi-wallets.json');
@@ -48,6 +50,17 @@ const EXIR_API_BASE_URL = (() => {
     || (localTestHost && !['http:', 'https:'].includes(url.protocol))
     || url.username || url.password || url.search || url.hash || url.pathname !== '/') {
     throw new Error('Exir API origin must be the official HTTPS host.');
+  }
+  return url.origin;
+})();
+const TELEGRAM_BOT_API_BASE_URL = (() => {
+  const testOverride = process.env.NODE_ENV === 'test' ? process.env.TELEGRAM_BOT_API_BASE_URL : '';
+  const url = new URL(testOverride || 'https://api.telegram.org');
+  const localTestHost = process.env.NODE_ENV === 'test' && ['localhost', '127.0.0.1', '::1'].includes(url.hostname);
+  if ((!localTestHost && (url.protocol !== 'https:' || url.hostname !== 'api.telegram.org'))
+    || (localTestHost && !['http:', 'https:'].includes(url.protocol))
+    || url.username || url.password || url.search || url.hash || url.pathname !== '/') {
+    throw new Error('Telegram Bot API origin must be the official HTTPS host.');
   }
   return url.origin;
 })();
@@ -100,6 +113,7 @@ const DEFAULT_SETTINGS = {
   tabdealEnabled: false,
   fragmentPricingEnabled: true,
   fragmentTonMarketSymbol: EXIR_TON_IRT_DEFAULT_SYMBOL,
+  telegramOrderNotificationsEnabled: false,
   adminPassHash: null,
 };
 
@@ -310,6 +324,23 @@ let tabdealCredentials = {
   apiKey: typeof storedTabdealCredentials?.apiKey === 'string' ? storedTabdealCredentials.apiKey : '',
   apiSecret: typeof storedTabdealCredentials?.apiSecret === 'string' ? storedTabdealCredentials.apiSecret : '',
 };
+const storedTelegramCredentials = loadJson(TELEGRAM_CREDENTIALS_FILE, {});
+let telegramCredentials = {
+  botToken: typeof storedTelegramCredentials?.botToken === 'string' ? storedTelegramCredentials.botToken : '',
+  chatId: typeof storedTelegramCredentials?.chatId === 'string' ? storedTelegramCredentials.chatId : '',
+};
+const TELEGRAM_MAX_OUTBOX_ITEMS = 500;
+const TELEGRAM_OUTBOX_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const loadedTelegramOutbox = loadJson(TELEGRAM_OUTBOX_FILE, []);
+let telegramOutbox = Array.isArray(loadedTelegramOutbox)
+  ? loadedTelegramOutbox.filter((item) => item && typeof item === 'object' && !Array.isArray(item)
+    && /^CX-[A-Z2-9]{10}$/.test(String(item.orderCode || ''))
+    && typeof item.text === 'string' && item.text.length <= 3500
+    && Number.isSafeInteger(item.createdAt) && Date.now() - item.createdAt <= TELEGRAM_OUTBOX_MAX_AGE_MS
+    && Number.isSafeInteger(item.attempts) && item.attempts >= 0
+    && Number.isSafeInteger(item.nextAttemptAt))
+  : [];
+let telegramNotificationProcessing = false;
 function rateLimited(key, limit, windowMs) {
   const now = Date.now();
   const entry = rateBuckets.get(key);
@@ -818,6 +849,97 @@ function findOrder(code) { return orders.find((item) => item.code === String(cod
 function saveSettings() { saveJson(SETTINGS_FILE, settings); }
 function saveProducts() { saveJson(PRODUCTS_FILE, products); }
 function saveOrders() { saveJson(ORDERS_FILE, orders); }
+function telegramAdminUrl() {
+  const domain = cleanText(settings.siteDomain || process.env.SITE_DOMAIN || 'vortexnett.shop', 100);
+  return /^[A-Za-z0-9.-]+(?::[0-9]{1,5})?$/.test(domain) ? `https://${domain}/admin` : '';
+}
+function telegramOrderMessage(order) {
+  const amount = Number.isSafeInteger(order.totalToman) && order.totalToman > 0
+    ? `${order.totalToman.toLocaleString('en-US')} تومان`
+    : 'نیازمند اعلام نرخ مدیر';
+  const lines = [
+    '🔔 سفارش جدید COINVEXI',
+    `کد سفارش: ${order.code}`,
+    `محصول: ${cleanText(order.productName, 100)}`,
+    `مقدار: ${cleanText(order.quantity, 32)} ${cleanText(order.unit, 24)}`.trim(),
+    `مبلغ: ${amount}`,
+  ];
+  const adminUrl = telegramAdminUrl();
+  if (adminUrl) lines.push(`پنل مدیریت: ${adminUrl}`);
+  return lines.join('\n');
+}
+async function sendTelegramBotMessage(text) {
+  const { botToken, chatId } = telegramCredentials;
+  if (!botToken || !chatId) throw new Error('اطلاعات ربات تلگرام کامل تنظیم نشده است.');
+  let response;
+  try {
+    response = await fetch(`${TELEGRAM_BOT_API_BASE_URL}/bot${botToken}/sendMessage`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
+      redirect: 'error',
+      signal: AbortSignal.timeout(5_000),
+    });
+  } catch { throw new Error('ارتباط با Telegram Bot API برقرار نشد.'); }
+  if (!response.ok) throw new Error(`Telegram Bot API با وضعیت ${response.status} پاسخ داد.`);
+  const contentLength = Number(response.headers.get('content-length') || 0);
+  if (contentLength > 64 * 1024) throw new Error('پاسخ Telegram Bot API بیش از حد بزرگ است.');
+  let textBody;
+  try { textBody = await response.text(); }
+  catch { throw new Error('پاسخ Telegram Bot API خوانده نشد.'); }
+  if (Buffer.byteLength(textBody, 'utf8') > 64 * 1024) throw new Error('پاسخ Telegram Bot API بیش از حد بزرگ است.');
+  let data;
+  try { data = JSON.parse(textBody); }
+  catch { throw new Error('پاسخ Telegram Bot API معتبر نیست.'); }
+  if (!data || data.ok !== true) throw new Error('Telegram Bot API پیام را تأیید نکرد.');
+  return true;
+}
+function saveTelegramOutbox() { saveJson(TELEGRAM_OUTBOX_FILE, telegramOutbox); }
+async function processTelegramNotificationOutbox() {
+  if (telegramNotificationProcessing || settings.telegramOrderNotificationsEnabled !== true
+    || !telegramCredentials.botToken || !telegramCredentials.chatId) return;
+  const now = Date.now();
+  const retained = telegramOutbox.filter((item) => now - item.createdAt <= TELEGRAM_OUTBOX_MAX_AGE_MS);
+  if (retained.length !== telegramOutbox.length) {
+    telegramOutbox = retained;
+    try { saveTelegramOutbox(); } catch { console.error('[coinvexi] Telegram outbox cleanup could not be saved.'); }
+  }
+  const entry = telegramOutbox.find((item) => item.nextAttemptAt <= now);
+  if (!entry) return;
+  telegramNotificationProcessing = true;
+  try {
+    await sendTelegramBotMessage(entry.text);
+    telegramOutbox = telegramOutbox.filter((item) => item.orderCode !== entry.orderCode);
+    saveTelegramOutbox();
+    console.info(`[coinvexi] Telegram order alert delivered for ${entry.orderCode}.`);
+  } catch {
+    entry.attempts += 1;
+    const retryDelays = [5_000, 15_000, 60_000, 5 * 60_000, 15 * 60_000];
+    entry.nextAttemptAt = Date.now() + retryDelays[Math.min(entry.attempts - 1, retryDelays.length - 1)];
+    try { saveTelegramOutbox(); } catch { console.error(`[coinvexi] Telegram retry state could not be saved for ${entry.orderCode}.`); }
+    console.warn(`[coinvexi] Telegram order alert failed for ${entry.orderCode}; retry scheduled.`);
+  } finally {
+    telegramNotificationProcessing = false;
+  }
+}
+function enqueueTelegramOrderNotification(order) {
+  if (settings.telegramOrderNotificationsEnabled !== true || !telegramCredentials.botToken || !telegramCredentials.chatId) return;
+  if (telegramOutbox.some((item) => item.orderCode === order.code)) return;
+  if (telegramOutbox.length >= TELEGRAM_MAX_OUTBOX_ITEMS) {
+    console.error('[coinvexi] Telegram order outbox is full; notification was not queued.');
+    return;
+  }
+  telegramOutbox.push({ orderCode: order.code, text: telegramOrderMessage(order), createdAt: Date.now(), attempts: 0, nextAttemptAt: Date.now() });
+  try {
+    saveTelegramOutbox();
+    setImmediate(() => { void processTelegramNotificationOutbox(); });
+  } catch {
+    telegramOutbox = telegramOutbox.filter((item) => item.orderCode !== order.code);
+    console.error(`[coinvexi] Telegram notification could not be queued for ${order.code}.`);
+  }
+}
+const telegramNotificationTimer = setInterval(() => { void processTelegramNotificationOutbox(); }, 5_000);
+telegramNotificationTimer.unref();
 
 function getPublicConfig() {
   return {
@@ -1684,6 +1806,7 @@ const server = http.createServer(async (req, res) => {
       };
       orders.unshift(order);
       saveOrders();
+      enqueueTelegramOrderNotification(order);
       const responseBody = {
         code: order.code,
         trackSecret: trackingSecret,
@@ -2050,6 +2173,18 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, order: adminOrder(order) });
       }
 
+      if (pathname === '/api/admin/telegram/test' && req.method === 'POST') {
+        if (rateLimited(`telegram-test:${clientIp(req)}`, 5, 15 * 60 * 1000))
+          return sendJson(res, 429, { error: 'تعداد آزمون‌های تلگرام زیاد است؛ ۱۵ دقیقهٔ دیگر دوباره تلاش کن.' });
+        if (!telegramCredentials.botToken || !telegramCredentials.chatId)
+          return sendJson(res, 400, { error: 'ابتدا توکن ربات و Chat ID را در تنظیمات ذخیره کن.' });
+        try {
+          await sendTelegramBotMessage('✅ پیام آزمایشی COINVEXI\nاتصال اعلان سفارش به ربات تلگرام برقرار است.');
+          return sendJson(res, 200, { ok: true });
+        } catch {
+          return sendJson(res, 503, { error: 'ارسال پیام آزمایشی ناموفق بود؛ توکن، Chat ID و شروع گفتگو با ربات را بررسی کن.' });
+        }
+      }
       if (pathname === '/api/admin/settings' && req.method === 'GET') {
         return sendJson(res, 200, {
           supportTelegram: cleanText(settings.supportTelegram, 40),
@@ -2063,6 +2198,10 @@ const server = http.createServer(async (req, res) => {
           fragmentPricingEnabled: settings.fragmentPricingEnabled !== false,
           fragmentTonMarketSymbol: fragmentTonMarketSymbol(),
           tabdealCredentialsConfigured: Boolean(tabdealCredentials.apiKey && tabdealCredentials.apiSecret),
+          telegramOrderNotificationsEnabled: settings.telegramOrderNotificationsEnabled === true,
+          telegramBotConfigured: Boolean(telegramCredentials.botToken && telegramCredentials.chatId),
+          telegramChatId: telegramCredentials.chatId,
+          telegramPendingNotifications: telegramOutbox.length,
         });
       }
       if (pathname === '/api/admin/settings' && req.method === 'POST') {
@@ -2097,6 +2236,32 @@ const server = http.createServer(async (req, res) => {
           : cleanText(body.fragmentTonMarketSymbol, 30).toLowerCase();
         if (!/^ton[a-z0-9]*-irt$/.test(nextFragmentTonMarketSymbol))
           return sendJson(res, 400, { error: 'نماد بازار باید جفت مستقیم TON/IRT اکسیر باشد؛ نمونهٔ تأییدشده: ton-irt.' });
+        if (body.telegramOrderNotificationsEnabled !== undefined && typeof body.telegramOrderNotificationsEnabled !== 'boolean')
+          return sendJson(res, 400, { error: 'وضعیت اعلان سفارش تلگرام معتبر نیست.' });
+        if (body.telegramBotToken !== undefined && typeof body.telegramBotToken !== 'string')
+          return sendJson(res, 400, { error: 'توکن ربات تلگرام معتبر نیست.' });
+        if (body.telegramChatId !== undefined && typeof body.telegramChatId !== 'string')
+          return sendJson(res, 400, { error: 'Chat ID تلگرام معتبر نیست.' });
+        if (body.clearTelegramBotCredentials !== undefined && typeof body.clearTelegramBotCredentials !== 'boolean')
+          return sendJson(res, 400, { error: 'فرمان حذف تنظیمات ربات تلگرام معتبر نیست.' });
+        const telegramBotToken = typeof body.telegramBotToken === 'string' ? body.telegramBotToken.trim() : '';
+        const telegramChatId = body.telegramChatId === undefined ? telegramCredentials.chatId : cleanText(body.telegramChatId, 40);
+        if ((telegramBotToken && (!/^\d{5,20}:[A-Za-z0-9_-]{20,256}$/.test(telegramBotToken)
+          || /[\u0000-\u0020\u007f]/.test(telegramBotToken))) || telegramBotToken.length > 512)
+          return sendJson(res, 400, { error: 'قالب یا طول توکن BotFather معتبر نیست.' });
+        if (telegramChatId && !(/^-?\d{1,20}$/.test(telegramChatId) || /^@[A-Za-z0-9_]{5,32}$/.test(telegramChatId)))
+          return sendJson(res, 400, { error: 'Chat ID باید شناسهٔ عددی گفتگو یا نام کانال عمومی باشد.' });
+        if (body.clearTelegramBotCredentials && (telegramBotToken || (body.telegramChatId && telegramChatId)))
+          return sendJson(res, 400, { error: 'برای حذف تنظیمات ربات، توکن و Chat ID را در درخواست نفرست.' });
+        const nextTelegramBotToken = body.clearTelegramBotCredentials ? '' : telegramBotToken || telegramCredentials.botToken;
+        const nextTelegramChatId = body.clearTelegramBotCredentials ? '' : telegramChatId;
+        const nextTelegramNotificationsEnabled = body.clearTelegramBotCredentials
+          ? false
+          : body.telegramOrderNotificationsEnabled === undefined
+            ? settings.telegramOrderNotificationsEnabled === true
+            : body.telegramOrderNotificationsEnabled;
+        if (nextTelegramNotificationsEnabled && (!nextTelegramBotToken || !nextTelegramChatId))
+          return sendJson(res, 400, { error: 'برای فعال‌کردن اعلان، توکن ربات و Chat ID را هر دو ثبت کن.' });
         if (body.clearTabdealCredentials !== undefined && typeof body.clearTabdealCredentials !== 'boolean') return sendJson(res, 400, { error: 'فرمان حذف API معتبر نیست.' });
         if ((body.tabdealApiKey !== undefined && typeof body.tabdealApiKey !== 'string')
           || (body.tabdealApiSecret !== undefined && typeof body.tabdealApiSecret !== 'string'))
@@ -2106,9 +2271,10 @@ const server = http.createServer(async (req, res) => {
         if ((apiKey && /[\u0000-\u001f\u007f]/.test(apiKey)) || (apiSecret && /[\u0000-\u001f\u007f]/.test(apiSecret))
           || apiKey.length > 512 || apiSecret.length > 512) return sendJson(res, 400, { error: 'قالب یا طول اطلاعات API معتبر نیست.' });
         const credentialsChange = Boolean(body.clearTabdealCredentials || apiKey || apiSecret);
-        if (credentialsChange && process.env.NODE_ENV !== 'test'
+        const telegramCredentialsChange = Boolean(body.clearTelegramBotCredentials || telegramBotToken || body.telegramChatId !== undefined);
+        if ((credentialsChange || telegramCredentialsChange) && process.env.NODE_ENV !== 'test'
           && req.headers['x-forwarded-proto'] !== 'https' && !req.socket.encrypted)
-          return sendJson(res, 400, { error: 'اطلاعات API فقط از اتصال HTTPS ذخیره می‌شود.' });
+          return sendJson(res, 400, { error: 'اطلاعات محرمانه فقط از اتصال HTTPS ذخیره می‌شود.' });
         if (body.clearTabdealCredentials && (apiKey || apiSecret)) return sendJson(res, 400, { error: 'برای حذف API، فیلدهای کلید و Secret را خالی بگذار.' });
         if ((apiKey && !apiSecret) || (!apiKey && apiSecret)) return sendJson(res, 400, { error: 'برای ثبت API، Key و Secret را هر دو وارد کن.' });
         settings.supportTelegram = supportTelegram;
@@ -2120,6 +2286,16 @@ const server = http.createServer(async (req, res) => {
         if (body.tabdealEnabled !== undefined) settings.tabdealEnabled = body.tabdealEnabled;
         if (body.fragmentPricingEnabled !== undefined) settings.fragmentPricingEnabled = body.fragmentPricingEnabled;
         settings.fragmentTonMarketSymbol = nextFragmentTonMarketSymbol;
+        settings.telegramOrderNotificationsEnabled = nextTelegramNotificationsEnabled;
+        if (body.clearTelegramBotCredentials) {
+          telegramCredentials = { botToken: '', chatId: '' };
+          saveJson(TELEGRAM_CREDENTIALS_FILE, telegramCredentials);
+          telegramOutbox = [];
+          try { saveTelegramOutbox(); } catch { console.error('[coinvexi] Telegram outbox could not be cleared.'); }
+        } else if (telegramCredentialsChange) {
+          telegramCredentials = { botToken: nextTelegramBotToken, chatId: nextTelegramChatId };
+          saveJson(TELEGRAM_CREDENTIALS_FILE, telegramCredentials);
+        }
         if (body.clearTabdealCredentials) {
           tabdealCredentials = { apiKey: '', apiSecret: '' };
           saveJson(TABDEAL_CREDENTIALS_FILE, tabdealCredentials);
@@ -2128,7 +2304,12 @@ const server = http.createServer(async (req, res) => {
           saveJson(TABDEAL_CREDENTIALS_FILE, tabdealCredentials);
         }
         saveSettings();
-        return sendJson(res, 200, { ok: true, tabdealCredentialsConfigured: Boolean(tabdealCredentials.apiKey && tabdealCredentials.apiSecret) });
+        return sendJson(res, 200, {
+          ok: true,
+          tabdealCredentialsConfigured: Boolean(tabdealCredentials.apiKey && tabdealCredentials.apiSecret),
+          telegramBotConfigured: Boolean(telegramCredentials.botToken && telegramCredentials.chatId),
+          telegramOrderNotificationsEnabled: settings.telegramOrderNotificationsEnabled === true,
+        });
       }
       if (pathname === '/api/admin/change-password' && req.method === 'POST') {
         const body = await readBody(req);

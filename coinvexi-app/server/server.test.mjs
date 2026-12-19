@@ -113,6 +113,8 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
   const exirTonTradePrice = '221000.0000000000000000';
   const exirCalls = [];
   const exirTickerOverrides = new Map();
+  const telegramBotToken = '123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123456789_-';
+  const telegramRequests = [];
   const marketList = [
     { symbol: 'USDTIRT', tabdealSymbol: 'USDT_IRT', status: 'TRADING', baseAsset: 'USDT', quoteAsset: 'IRT', isSpotTradingAllowed: true },
     { symbol: 'BTCIRT', tabdealSymbol: 'BTC_IRT', status: 'TRADING', baseAsset: 'BTC', quoteAsset: 'IRT', isSpotTradingAllowed: true },
@@ -175,6 +177,24 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
   exirMock.listen(0, '127.0.0.1');
   await once(exirMock, 'listening');
   const exirPort = exirMock.address().port;
+  const telegramMock = createHttpServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = Buffer.concat(chunks).toString('utf8');
+    let parsedBody = {};
+    try { parsedBody = JSON.parse(body); } catch { /* the assertion below sees an empty object */ }
+    telegramRequests.push({ method: req.method, pathname: new URL(req.url || '/', 'http://telegram.test').pathname, body: parsedBody });
+    res.setHeader('content-type', 'application/json');
+    if (req.method !== 'POST' || req.url !== `/bot${telegramBotToken}/sendMessage`) {
+      res.writeHead(404);
+      res.end(JSON.stringify({ ok: false, description: 'not found' }));
+      return;
+    }
+    res.end(JSON.stringify({ ok: true, result: { message_id: telegramRequests.length } }));
+  });
+  telegramMock.listen(0, '127.0.0.1');
+  await once(telegramMock, 'listening');
+  const telegramPort = telegramMock.address().port;
   const fragmentCalls = [];
   const fragmentMock = createHttpServer((req, res) => {
     fragmentCalls.push({ method: req.method, pathname: new URL(req.url || '/', 'http://fragment.test').pathname, headers: req.headers });
@@ -211,6 +231,7 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
       COINVEXI_TEST_CUSTOM_CATALOG: '1',
       TABDEAL_API_BASE_URL: `http://127.0.0.1:${upstreamPort}`,
       EXIR_API_BASE_URL: `http://127.0.0.1:${exirPort}`,
+      TELEGRAM_BOT_API_BASE_URL: `http://127.0.0.1:${telegramPort}`,
       FRAGMENT_PRICES_API_BASE_URL: `http://127.0.0.1:${fragmentPort}`,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -271,6 +292,8 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     assert.equal(initialAdminSettings.data.fragmentPricingEnabled, true, 'read-only Fragment pricing should be enabled by default');
     assert.equal(initialAdminSettings.data.fragmentTonMarketSymbol, 'ton-irt', 'the verified direct Exir TON/IRT pair is configurable in settings');
     assert.equal(initialAdminSettings.data.tabdealCredentialsConfigured, false);
+    assert.equal(initialAdminSettings.data.telegramOrderNotificationsEnabled, false);
+    assert.equal(initialAdminSettings.data.telegramBotConfigured, false);
     const normalizedExirPair = await call(base, '/api/admin/settings', {
       method: 'POST', cookie: adminCookie, body: { fragmentTonMarketSymbol: 'TON-IRT' },
     });
@@ -278,6 +301,30 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     assert.equal((await call(base, '/api/admin/settings', { cookie: adminCookie })).data.fragmentTonMarketSymbol, 'ton-irt');
     const persistedSettings = JSON.parse(await readFile(path.join(dataDir, 'coinvexi-settings.json'), 'utf8'));
     assert.equal(persistedSettings.fragmentTonMarketSymbol, 'ton-irt', 'the direct EXIR market symbol must survive settings saves');
+    const telegramSettingsSaved = await call(base, '/api/admin/settings', {
+      method: 'POST', cookie: adminCookie,
+      body: { telegramOrderNotificationsEnabled: true, telegramBotToken, telegramChatId: '987654321' },
+    });
+    assert.equal(telegramSettingsSaved.status, 200, JSON.stringify(telegramSettingsSaved.data));
+    assert.equal(telegramSettingsSaved.data.telegramBotConfigured, true);
+    const savedTelegramSettings = await call(base, '/api/admin/settings', { cookie: adminCookie });
+    assert.equal(savedTelegramSettings.data.telegramOrderNotificationsEnabled, true);
+    assert.equal(savedTelegramSettings.data.telegramChatId, '987654321');
+    assert.equal(savedTelegramSettings.data.telegramBotConfigured, true);
+    assert.equal('telegramBotToken' in savedTelegramSettings.data, false, 'the bot token must never be returned by the settings API');
+    const telegramCredentialStat = await stat(path.join(dataDir, 'coinvexi-telegram-credentials.json'));
+    assert.equal(telegramCredentialStat.mode & 0o777, 0o600, 'the Telegram bot token must be stored with owner-only permissions');
+    const telegramTestResult = await call(base, '/api/admin/telegram/test', { method: 'POST', cookie: adminCookie });
+    assert.equal(telegramTestResult.status, 200);
+    assert.equal(telegramRequests.length, 1);
+    assert.equal(telegramRequests[0].method, 'POST');
+    assert.equal(telegramRequests[0].pathname, `/bot${telegramBotToken}/sendMessage`);
+    assert.equal(telegramRequests[0].body.chat_id, '987654321');
+    assert.match(telegramRequests[0].body.text, /پیام آزمایشی/);
+    const invalidTelegramToken = await call(base, '/api/admin/settings', {
+      method: 'POST', cookie: adminCookie, body: { telegramBotToken: 'invalid-token' },
+    });
+    assert.equal(invalidTelegramToken.status, 400);
     const invalidExirPair = await call(base, '/api/admin/settings', {
       method: 'POST', cookie: adminCookie, body: { fragmentTonMarketSymbol: 'BTC-IRT' },
     });
@@ -377,6 +424,20 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     assert.equal(quoteOrder.status, 201);
     assert.match(quoteOrder.data.code, /^CX-[A-Z2-9]{10}$/);
     assert.equal(quoteOrder.data.totalToman, null);
+    for (let attempt = 0; attempt < 50 && telegramRequests.length < 2; attempt += 1) await wait(20);
+    const orderTelegramMessage = telegramRequests.find((request) => request.body.text?.includes(quoteOrder.data.code));
+    assert.ok(orderTelegramMessage, 'a new persisted order should trigger a Telegram notification');
+    assert.match(orderTelegramMessage.body.text, /محصول:/);
+    assert.match(orderTelegramMessage.body.text, /پنل مدیریت/);
+    assert.equal('contact' in orderTelegramMessage.body, false, 'customer contact must not be sent in the notification');
+    assert.equal('destination' in orderTelegramMessage.body, false, 'customer destination must not be sent in the notification');
+    const clearedTelegramSettings = await call(base, '/api/admin/settings', {
+      method: 'POST', cookie: adminCookie, body: { clearTelegramBotCredentials: true },
+    });
+    assert.equal(clearedTelegramSettings.status, 200);
+    assert.equal(clearedTelegramSettings.data.telegramBotConfigured, false);
+    assert.equal(clearedTelegramSettings.data.telegramOrderNotificationsEnabled, false);
+    assert.equal((await call(base, '/api/admin/settings', { cookie: adminCookie })).data.telegramChatId, '');
     assert.equal((await call(base, '/api/orders/track', {
       method: 'POST', body: { code: quoteOrder.data.code, secret: 'wrongtrackingsecret000' },
     })).status, 404);
@@ -824,6 +885,7 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     await rm(dataDir, { recursive: true, force: true });
     await new Promise((resolve) => tabdealMock.close(() => resolve()));
     await new Promise((resolve) => exirMock.close(() => resolve()));
+    await new Promise((resolve) => telegramMock.close(() => resolve()));
     await new Promise((resolve) => fragmentMock.close(() => resolve()));
   }
 });
@@ -1368,8 +1430,9 @@ test('wallet accounts, card-to-card review, withdrawals, TON sale and order paym
 test('requires HTTPS for production admin and customer-account routes', { timeout: 10_000 }, async () => {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'coinvexi-https-test-'));
   const port = await freePort();
+  const setupToken = randomBytes(32).toString('hex');
   const child = spawn(process.execPath, [SERVER_FILE], {
-    env:{ ...process.env, API_PORT:String(port), API_HOST:'127.0.0.1', DATA_DIR:dataDir, ADMIN_SETUP_TOKEN:randomBytes(32).toString('hex'), NODE_ENV:'production' },
+    env:{ ...process.env, API_PORT:String(port), API_HOST:'127.0.0.1', DATA_DIR:dataDir, ADMIN_SETUP_TOKEN:setupToken, NODE_ENV:'production' },
     stdio:['ignore','pipe','pipe'],
   });
   let logs='';
@@ -1391,6 +1454,24 @@ test('requires HTTPS for production admin and customer-account routes', { timeou
     assert.equal(secureWallet.status,200,'trusted HTTPS reverse-proxy requests remain available');
     const secureAdmin=await fetch(`${base}/api/admin/state`,{headers:{'x-forwarded-proto':'https'}});
     assert.equal(secureAdmin.status,200);
+    const adminSetup = await call(base, '/api/admin/setup', {
+      method: 'POST', headers: { 'x-forwarded-proto': 'https' },
+      body: { setupToken, password: 'HTTPS-test-password-123' },
+    });
+    assert.equal(adminSetup.status, 201);
+    const adminCookie = cookieFrom(adminSetup);
+    const telegramCredentials = {
+      telegramBotToken: '123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123456789_-',
+      telegramChatId: '987654321',
+    };
+    const insecureTelegramSave = await call(base, '/api/admin/settings', {
+      method: 'POST', cookie: adminCookie, body: telegramCredentials,
+    });
+    assert.equal(insecureTelegramSave.status, 400, 'Telegram bot tokens must never be saved over plain HTTP');
+    const secureTelegramSave = await call(base, '/api/admin/settings', {
+      method: 'POST', cookie: adminCookie, headers: { 'x-forwarded-proto': 'https' }, body: telegramCredentials,
+    });
+    assert.equal(secureTelegramSave.status, 200);
   } finally {
     if (child.exitCode===null && child.signalCode===null) {
       const stopped=await new Promise((resolve)=>{

@@ -150,6 +150,17 @@
           <div class="field"><label for="setting-payment">راهنمای پرداخت و هماهنگی</label><textarea id="setting-payment" maxlength="800" rows="4" placeholder="مثلاً: پس از تأیید نرخ و شبکه، جزئیات پرداخت به شما اعلام می‌شود."></textarea><small>این متن برای همه بازدیدکنندگان قابل مشاهده است؛ اطلاعات حساس در آن ننویس.</small></div>
           <button class="btn" type="submit" id="settings-save">ذخیره تنظیمات</button><p class="msg" id="settings-msg" role="status"></p>
         </form>
+        <form id="telegram-order-notifications-form" class="setting-block panel" style="margin-top:22px">
+          <h2>اعلان سفارش تازه در تلگرام</h2>
+          <p class="hint">برای ساخت ربات از <code>@BotFather</code> توکن بگیر، در گفت‌وگوی خصوصی با ربات یک‌بار <code>/start</code> بفرست و شناسهٔ عددی خودت را از <code>@userinfobot</code> بگیر. برای گروه، ربات را عضو کن و Chat ID گروه را وارد کن. اعلان شامل کد سفارش، محصول، مقدار، مبلغ ثبت‌شده و پیوند پنل است؛ اطلاعات تماس و مقصد مشتری در پیام فرستاده نمی‌شود.</p>
+          <p class="warning">توکن فقط روی سرور در فایل خصوصی با دسترسی محدود ذخیره می‌شود و دوباره نمایش داده نمی‌شود. آن را در چت پشتیبانی یا این گفتگو نفرست؛ فقط در این فرم امن پنل وارد کن.</p>
+          <p id="telegram-notifications-status" class="product-admin-meta" role="status">وضعیت ربات: تنظیم نشده</p>
+          <label class="checkbox-row"><input id="setting-telegram-notifications-enabled" type="checkbox" /> اعلان سفارش‌های تازه فعال باشد</label>
+          <div class="field"><label for="setting-telegram-bot-token">توکن ربات از BotFather</label><input id="setting-telegram-bot-token" type="password" dir="ltr" maxlength="512" autocomplete="new-password" placeholder="برای حفظ امنیت دوباره نمایش داده نمی‌شود" /></div>
+          <div class="field"><label for="setting-telegram-chat-id">Chat ID عددی مدیر یا گروه</label><input id="setting-telegram-chat-id" type="text" dir="ltr" maxlength="40" autocomplete="off" pattern="(-?[0-9]{1,20}|@[A-Za-z0-9_]{5,32})" placeholder="مثلاً 123456789 یا -100…" /><small>برای پیام خصوصی، ابتدا در ربات /start بزن. برای ارسال به گروه، ربات را به گروه اضافه کن و Chat ID گروه را وارد کن.</small></div>
+          <div class="form-row"><button class="btn" id="telegram-notifications-save" type="submit">ذخیره امن تنظیمات ربات</button><button class="btn secondary" id="telegram-notifications-test" type="button">ارسال پیام آزمایشی</button><button class="btn secondary" id="telegram-notifications-clear" type="button">حذف توکن ذخیره‌شده</button></div>
+          <p class="msg" id="telegram-notifications-msg" role="status"></p>
+        </form>
         <form id="tabdeal-credentials-form" class="setting-block panel" style="margin-top:22px">
           <h2>API حساب Tabdeal</h2>
           <p class="hint">این بخش فقط برای اتصال‌های خصوصیِ خواندنی مثل فهرست شبکه‌هاست؛ نرخ عمومی Tabdeal همچنان به کلید نیاز ندارد. API Key و Secret روی سرور با دسترسی محدود ذخیره می‌شوند و هیچ‌گاه در پاسخ فروشگاه یا تنظیمات خواندنی پنل برگردانده نمی‌شوند.</p>
@@ -706,8 +717,32 @@
       if(toggle){toggle.disabled=true;try{await api(`/api/admin/products/${encodeURIComponent(toggle.dataset.productToggle)}/toggle`,{method:'POST'});await loadProducts();}catch(error){alert(error.message);}finally{toggle.disabled=false;}}
     });
 
-    async function loadSettings(){try{const data=await api('/api/admin/settings');$('#setting-support').value=data.supportTelegram||'';$('#setting-payment').value=data.paymentInstructions||'';$('#setting-payment-card').value=data.paymentCardNumber||'';$('#setting-payment-card-holder').value=data.paymentCardHolder||'';$('#setting-gram-wallet').value=data.gramDepositWalletAddress||'';$('#setting-gram-discount').value=Number(data.gramSellDiscountPercent||0);$('#setting-tabdeal-enabled').checked=data.tabdealEnabled===true;$('#setting-fragment-enabled').checked=data.fragmentPricingEnabled!==false;$('#setting-fragment-ton-market').value=data.fragmentTonMarketSymbol||'ton-irt';$('#site-link').textContent=`مشاهده فروشگاه · ${data.siteDomain||''} ↗`;$('#setting-tabdeal-api-key').value='';$('#setting-tabdeal-api-secret').value='';$('#tabdeal-credentials-status').textContent=data.tabdealCredentialsConfigured?'API در فایل خصوصی سرور ثبت شده؛ مقدار کلیدها نمایش داده نمی‌شود.':'API تنظیم نشده است.';}catch(error){message('#settings-msg',error.message);}}
+    async function loadSettings(){try{const data=await api('/api/admin/settings');$('#setting-support').value=data.supportTelegram||'';$('#setting-payment').value=data.paymentInstructions||'';$('#setting-payment-card').value=data.paymentCardNumber||'';$('#setting-payment-card-holder').value=data.paymentCardHolder||'';$('#setting-gram-wallet').value=data.gramDepositWalletAddress||'';$('#setting-gram-discount').value=Number(data.gramSellDiscountPercent||0);$('#setting-tabdeal-enabled').checked=data.tabdealEnabled===true;$('#setting-fragment-enabled').checked=data.fragmentPricingEnabled!==false;$('#setting-fragment-ton-market').value=data.fragmentTonMarketSymbol||'ton-irt';$('#setting-telegram-notifications-enabled').checked=data.telegramOrderNotificationsEnabled===true;$('#setting-telegram-bot-token').value='';$('#setting-telegram-chat-id').value=data.telegramChatId||'';$('#telegram-notifications-status').textContent=data.telegramBotConfigured?`ربات تنظیم شده · اعلان‌ها ${data.telegramOrderNotificationsEnabled?'فعال':'خاموش'}${data.telegramPendingNotifications?` · ${faNum(data.telegramPendingNotifications)} اعلان در صف`:''}`:'ربات تنظیم نشده است.';$('#site-link').textContent=`مشاهده فروشگاه · ${data.siteDomain||''} ↗`;$('#setting-tabdeal-api-key').value='';$('#setting-tabdeal-api-secret').value='';$('#tabdeal-credentials-status').textContent=data.tabdealCredentialsConfigured?'API در فایل خصوصی سرور ثبت شده؛ مقدار کلیدها نمایش داده نمی‌شود.':'API تنظیم نشده است.';}catch(error){message('#settings-msg',error.message);}}
     $('#settings-form').addEventListener('submit',async(event)=>{event.preventDefault();const button=$('#settings-save');button.disabled=true;try{await api('/api/admin/settings',{method:'POST',body:{supportTelegram:$('#setting-support').value.trim(),paymentInstructions:$('#setting-payment').value.trim(),paymentCardNumber:$('#setting-payment-card').value.trim(),paymentCardHolder:$('#setting-payment-card-holder').value.trim(),gramDepositWalletAddress:$('#setting-gram-wallet').value.trim(),gramSellDiscountPercent:Number($('#setting-gram-discount').value),tabdealEnabled:$('#setting-tabdeal-enabled').checked,fragmentPricingEnabled:$('#setting-fragment-enabled').checked,fragmentTonMarketSymbol:$('#setting-fragment-ton-market').value.trim()}});message('#settings-msg','تنظیمات ذخیره شد.',true);}catch(error){message('#settings-msg',error.message);}finally{button.disabled=false;}});
+    $('#telegram-order-notifications-form').addEventListener('submit',async(event)=>{
+      event.preventDefault();
+      const button=$('#telegram-notifications-save');button.disabled=true;message('#telegram-notifications-msg','در حال ذخیره امن روی سرور…',true);
+      try{
+        const data=await api('/api/admin/settings',{method:'POST',body:{telegramOrderNotificationsEnabled:$('#setting-telegram-notifications-enabled').checked,telegramBotToken:$('#setting-telegram-bot-token').value.trim(),telegramChatId:$('#setting-telegram-chat-id').value.trim()}});
+        $('#setting-telegram-bot-token').value='';
+        $('#telegram-notifications-status').textContent=data.telegramBotConfigured?`ربات تنظیم شده · اعلان‌ها ${data.telegramOrderNotificationsEnabled?'فعال':'خاموش'}`:'ربات تنظیم نشده است.';
+        message('#telegram-notifications-msg','تنظیمات امن ربات ذخیره شد.',true);
+      }catch(error){message('#telegram-notifications-msg',error.message);}
+      finally{button.disabled=false;}
+    });
+    $('#telegram-notifications-test').addEventListener('click',async()=>{
+      const button=$('#telegram-notifications-test');button.disabled=true;message('#telegram-notifications-msg','در حال ارسال پیام آزمایشی…',true);
+      try{await api('/api/admin/telegram/test',{method:'POST'});message('#telegram-notifications-msg','پیام آزمایشی به تلگرام ارسال شد.',true);}
+      catch(error){message('#telegram-notifications-msg',error.message);}
+      finally{button.disabled=false;}
+    });
+    $('#telegram-notifications-clear').addEventListener('click',async()=>{
+      if(!confirm('توکن و مقصد ذخیره‌شدهٔ ربات از سرور حذف شود؟'))return;
+      const button=$('#telegram-notifications-clear');button.disabled=true;
+      try{await api('/api/admin/settings',{method:'POST',body:{clearTelegramBotCredentials:true}});$('#setting-telegram-notifications-enabled').checked=false;$('#setting-telegram-bot-token').value='';$('#setting-telegram-chat-id').value='';$('#telegram-notifications-status').textContent='ربات تنظیم نشده است.';message('#telegram-notifications-msg','توکن ربات و Chat ID حذف شدند.',true);}
+      catch(error){message('#telegram-notifications-msg',error.message);}
+      finally{button.disabled=false;}
+    });
     $('#tabdeal-credentials-form').addEventListener('submit',async(event)=>{
       event.preventDefault();
       const apiKey=$('#setting-tabdeal-api-key').value.trim();
