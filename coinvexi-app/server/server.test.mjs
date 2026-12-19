@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
+import { createServer as createHttpServer } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -42,9 +43,46 @@ function cookieFrom(response) {
   return cookie;
 }
 
-test('COINVEXI API setup, catalog, order tracking and admin lifecycle', { timeout: 20_000 }, async () => {
+test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin lifecycle', { timeout: 30_000 }, async () => {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'coinvexi-api-test-'));
   const port = await freePort();
+  const upstreamCalls = [];
+  let latestTradeTime = Date.now() - 500;
+  let currentTradePrice = '100000';
+  const btcTradePrice = '500000000000';
+  const marketList = [
+    { symbol: 'USDTIRT', tabdealSymbol: 'USDT_IRT', status: 'TRADING', baseAsset: 'USDT', quoteAsset: 'IRT', isSpotTradingAllowed: true },
+    { symbol: 'BTCIRT', tabdealSymbol: 'BTC_IRT', status: 'TRADING', baseAsset: 'BTC', quoteAsset: 'IRT', isSpotTradingAllowed: true },
+    { symbol: 'USDTUSDC', tabdealSymbol: 'USDT_USDC', status: 'TRADING', baseAsset: 'USDT', quoteAsset: 'USDC', isSpotTradingAllowed: true },
+    { symbol: 'OLDIRT', tabdealSymbol: 'OLD_IRT', status: 'BREAK', baseAsset: 'OLD', quoteAsset: 'IRT', isSpotTradingAllowed: false },
+  ];
+  const tabdealMock = createHttpServer((req, res) => {
+    const url = new URL(req.url || '/', 'http://tabdeal.test');
+    upstreamCalls.push({ pathname: url.pathname, search: url.search, headers: req.headers });
+    res.setHeader('content-type', 'application/json');
+    if (req.method === 'GET' && url.pathname === '/r/api/v1/exchangeInfo') {
+      res.end(JSON.stringify(marketList));
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/r/api/v1/trades') {
+      const symbol = url.searchParams.get('symbol');
+      if (!['USDTIRT', 'BTCIRT'].includes(symbol)) {
+        res.writeHead(400);
+        res.end(JSON.stringify({ code: 1206, msg: 'market not found' }));
+        return;
+      }
+      res.end(JSON.stringify([
+        { id: 18, price: symbol === 'BTCIRT' ? btcTradePrice : currentTradePrice, qty: '1.00000000', time: latestTradeTime, isBuyerMaker: false },
+        { id: 17, price: '99000.00000000', qty: '1.00000000', time: latestTradeTime - 500, isBuyerMaker: true },
+      ]));
+      return;
+    }
+    res.writeHead(404);
+    res.end(JSON.stringify({ error: 'not found' }));
+  });
+  tabdealMock.listen(0, '127.0.0.1');
+  await once(tabdealMock, 'listening');
+  const upstreamPort = tabdealMock.address().port;
   const setupToken = randomBytes(32).toString('hex');
   const base = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, [SERVER_FILE], {
@@ -55,6 +93,8 @@ test('COINVEXI API setup, catalog, order tracking and admin lifecycle', { timeou
       DATA_DIR: dataDir,
       ADMIN_SETUP_TOKEN: setupToken,
       SITE_DOMAIN: 'vortexnett.shop',
+      NODE_ENV: 'test',
+      TABDEAL_API_BASE_URL: `http://127.0.0.1:${upstreamPort}`,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -96,6 +136,10 @@ test('COINVEXI API setup, catalog, order tracking and admin lifecycle', { timeou
     assert.ok(catalog.data.products.every((product) => product.enabled === true));
     const adminCatalog = await call(base, '/api/admin/products', { cookie: adminCookie });
     assert.ok(adminCatalog.data.products.every((product) => product.enabled === true));
+    const initialAdminSettings = await call(base, '/api/admin/settings', { cookie: adminCookie });
+    assert.equal(initialAdminSettings.data.tabdealEnabled, false, 'live prices should be opt-in');
+    assert.equal('apiKey' in initialAdminSettings.data, false);
+    assert.equal('apiSecret' in initialAdminSettings.data, false);
 
     const quoteOrder = await call(base, '/api/orders', {
       method: 'POST',
@@ -149,9 +193,124 @@ test('COINVEXI API setup, catalog, order tracking and admin lifecycle', { timeou
     assert.equal(fixedOrder.status, 201);
     assert.equal(fixedOrder.data.totalToman, 2750);
 
+    const marketsResponse = await call(base, '/api/admin/tabdeal/markets?baseAsset=USDT', { cookie: adminCookie });
+    assert.equal(marketsResponse.status, 200);
+    assert.deepEqual(marketsResponse.data.markets.map((market) => market.symbol), ['USDTIRT']);
+    assert.equal(marketsResponse.data.markets[0].tabdealSymbol, 'USDT_IRT');
+    const badQuoteMarket = await call(base, '/api/admin/products', {
+      method: 'POST', cookie: adminCookie,
+      body: {
+        id: 'bad-live-usdt', category: 'crypto', name: 'USDT بازار نامعتبر', description: '', unit: 'USDT',
+        priceMode: 'tabdeal', marketSymbol: 'USDTUSDC', markupPercent: 2,
+        networks: [{ id: 'net-test', name: 'TestNet', feeToman: 0 }], minQuantity: 1, maxQuantity: 10, quantityStep: 1, enabled: true,
+      },
+    });
+    assert.equal(badQuoteMarket.status, 400, 'live pricing must use an active matching IRT pair from exchangeInfo');
+    const liveProduct = await call(base, '/api/admin/products', {
+      method: 'POST', cookie: adminCookie,
+      body: {
+        id: 'live-usdt', category: 'crypto', name: 'تتر با نرخ زنده', description: 'محصول رمزارز زنده', unit: 'USDT',
+        priceMode: 'tabdeal', marketSymbol: 'USDTIRT', markupPercent: 2.5,
+        networks: [
+          { id: 'net-trc20', name: 'TRC20', feeToman: 700 },
+          { id: 'net-erc20', name: 'ERC20', feeToman: 15000 },
+        ],
+        minQuantity: 1, maxQuantity: 1000, quantityStep: 0.5, enabled: true,
+      },
+    });
+    assert.equal(liveProduct.status, 201);
+    const tinyBtcProduct = await call(base, '/api/admin/products', {
+      method: 'POST', cookie: adminCookie,
+      body: {
+        id: 'tiny-btc', category: 'crypto', name: 'مقدار بسیار کم بیت‌کوین', description: '', unit: 'BTC',
+        priceMode: 'tabdeal', marketSymbol: 'BTCIRT', markupPercent: 2.5,
+        networks: [{ id: 'net-btc', name: 'BitcoinNet', feeToman: 0 }],
+        minQuantity: 0.00000001, maxQuantity: 0.00000002, quantityStep: 0.00000001, enabled: true,
+      },
+    });
+    assert.equal(tinyBtcProduct.status, 201);
+    const publicLiveProduct = (await call(base, '/api/products')).data.products.find((product) => product.id === 'live-usdt');
+    assert.equal(publicLiveProduct.priceMode, 'tabdeal');
+    assert.deepEqual(publicLiveProduct.networks.map((network) => network.name), ['TRC20', 'ERC20']);
+    assert.equal('marketSymbol' in publicLiveProduct, false, 'internal market pair should not be exposed to customers');
+    assert.equal('markupBps' in publicLiveProduct, false, 'internal markup configuration should not be exposed');
+    const enabledTabdeal = await call(base, '/api/admin/settings', {
+      method: 'POST', cookie: adminCookie,
+      body: { supportTelegram: '', paymentInstructions: '', tabdealEnabled: true },
+    });
+    assert.equal(enabledTabdeal.status, 200);
+    const liveRates = await call(base, '/api/prices');
+    assert.equal(liveRates.status, 200);
+    const liveRate = liveRates.data.prices.find((price) => price.productId === 'live-usdt');
+    assert.equal(liveRate.available, true, `${JSON.stringify(liveRates.data)}\n${JSON.stringify(upstreamCalls)}\n${logs}`);
+    assert.equal(liveRate.sellUnitRateToman, '102500');
+    assert.equal('basePrice' in liveRate, false);
+    assert.equal('baseUnitPriceToman' in liveRate, false);
+    assert.equal('marketSymbol' in liveRate, false);
+    const tinyBtcQuote = await call(base, `/api/quotes?${new URLSearchParams({ productId: 'tiny-btc', quantity: '1e-8', networkId: 'net-btc' })}`);
+    assert.equal(tinyBtcQuote.status, 200);
+    assert.equal(tinyBtcQuote.data.sellUnitRateToman, '512500000000');
+    assert.equal(tinyBtcQuote.data.subtotalToman, 5125, 'small exponential-form quantities must be converted exactly');
+    assert.equal(tinyBtcQuote.data.totalToman, 5125);
+    const quoteQuery = new URLSearchParams({ productId: 'live-usdt', quantity: '2', networkId: 'net-trc20' });
+    const liveQuote = await call(base, `/api/quotes?${quoteQuery}`);
+    assert.equal(liveQuote.status, 200);
+    assert.equal(liveQuote.data.sellUnitRateToman, '102500');
+    assert.equal(liveQuote.data.subtotalToman, 205000);
+    assert.equal(liveQuote.data.networkFeeToman, 700);
+    assert.equal(liveQuote.data.totalToman, 205700);
+    assert.equal(liveQuote.data.networkName, 'TRC20');
+    assert.equal('baseUnitPriceToman' in liveQuote.data, false);
+    assert.equal('baseTotalToman' in liveQuote.data, false);
+    assert.equal('marketSymbol' in liveQuote.data, false);
+    assert.equal((await call(base, `/api/quotes?${new URLSearchParams({ productId: 'live-usdt', quantity: '2', networkId: 'not-a-network' })}`)).status, 400);
+    const liveOrderBody = {
+      productId: 'live-usdt', quantity: 2, contact: '@live_customer', destination: 'TXYZ123456789wallet',
+      quoteToken: liveQuote.data.quoteToken, networkId: 'net-trc20',
+    };
+    const liveOrder = await call(base, '/api/orders', { method: 'POST', body: liveOrderBody });
+    assert.equal(liveOrder.status, 201);
+    assert.equal(liveOrder.data.totalToman, 205700);
+    assert.equal(liveOrder.data.networkFeeToman, 700);
+    assert.equal(liveOrder.data.sellUnitRateToman, '102500');
+    assert.equal('baseUnitPriceToman' in liveOrder.data, false);
+    assert.equal('baseTotalToman' in liveOrder.data, false);
+    const duplicateLiveOrder = await call(base, '/api/orders', { method: 'POST', body: liveOrderBody });
+    assert.equal(duplicateLiveOrder.status, 200, 'replaying a quote must return the same order, not create a duplicate');
+    assert.equal(duplicateLiveOrder.data.code, liveOrder.data.code);
+    const alteredReplay = await call(base, '/api/orders', { method: 'POST', body: { ...liveOrderBody, destination: 'different-wallet-address' } });
+    assert.equal(alteredReplay.status, 409, 'a quote token must not be reused for a different request');
+    const liveAdminOrders = await call(base, '/api/admin/orders', { cookie: adminCookie });
+    const adminLiveOrder = liveAdminOrders.data.orders.find((order) => order.code === liveOrder.data.code);
+    assert.equal(adminLiveOrder.baseUnitPriceToman, '100000', 'only the authenticated admin view may see the upstream base rate');
+    assert.equal(adminLiveOrder.networkName, 'TRC20');
+    const liveTrackedOrder = await call(base, '/api/orders/track', {
+      method: 'POST', body: { code: liveOrder.data.code, secret: liveOrder.data.trackSecret },
+    });
+    assert.equal(liveTrackedOrder.status, 200);
+    assert.equal(liveTrackedOrder.data.totalToman, 205700);
+    assert.equal(liveTrackedOrder.data.subtotalToman, 205000);
+    assert.equal(liveTrackedOrder.data.networkFeeToman, 700);
+    assert.equal('baseUnitPriceToman' in liveTrackedOrder.data, false);
+    assert.equal('marketSymbol' in liveTrackedOrder.data, false);
+    assert.ok(upstreamCalls.some((entry) => entry.pathname === '/r/api/v1/exchangeInfo'));
+    assert.ok(upstreamCalls.some((entry) => entry.pathname === '/r/api/v1/trades' && new URLSearchParams(entry.search).get('symbol') === 'USDTIRT'));
+    assert.ok(upstreamCalls.every((entry) => !entry.headers['x-mbx-apikey'] && !entry.headers['signature']), 'public NONE endpoints must not receive API credentials');
+    await wait(3_100);
+    latestTradeTime = Date.now() - 61_000;
+    const staleQuote = await call(base, `/api/quotes?${quoteQuery}`);
+    assert.equal(staleQuote.status, 503, 'a last trade older than the freshness window must not produce a quote');
+    const disableTabdeal = await call(base, '/api/admin/settings', {
+      method: 'POST', cookie: adminCookie,
+      body: { supportTelegram: '', paymentInstructions: '', tabdealEnabled: false },
+    });
+    assert.equal(disableTabdeal.status, 200);
+    assert.deepEqual((await call(base, '/api/prices')).data.prices, []);
+    assert.equal((await call(base, `/api/quotes?${quoteQuery}`)).status, 503);
+
     const settings = await call(base, '/api/admin/settings', {
       method: 'POST', cookie: adminCookie,
-      body: { supportTelegram: '@coinvexi_help', paymentInstructions: 'پرداخت فقط پس از تأیید پشتیبانی.' },
+      body: { supportTelegram: '@coinvexi_help', paymentInstructions: 'پرداخت فقط پس از تأیید پشتیبانی.', tabdealEnabled: true },
     });
     assert.equal(settings.status, 200);
     const publicConfig = await call(base, '/api/config');
@@ -200,5 +359,6 @@ test('COINVEXI API setup, catalog, order tracking and admin lifecycle', { timeou
       }
     }
     await rm(dataDir, { recursive: true, force: true });
+    await new Promise((resolve) => tabdealMock.close(() => resolve()));
   }
 });

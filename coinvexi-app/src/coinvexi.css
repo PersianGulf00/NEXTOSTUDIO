@@ -41,12 +41,13 @@
 .order-product-label{text-align:center;color:var(--gold);font-size:14px;font-weight:700;margin-bottom:18px}
 .order-modal-card .field label{display:block;font-size:13.5px;font-weight:700;margin-bottom:7px;color:var(--ink-dim)}
 .order-modal-card .field label b{color:#ff9d7a}
-.order-modal-card .field input,.order-modal-card .field textarea{width:100%;background:rgba(255,255,255,.045);border:1px solid var(--glass-brd);border-radius:12px;padding:12px 14px;color:var(--ink);font:inherit;font-size:15px;transition:border-color .25s,background .25s}
-.order-modal-card .field input:focus,.order-modal-card .field textarea:focus{outline:none;border-color:rgba(216,180,106,.65);background:rgba(255,255,255,.065)}
+.order-modal-card .field input,.order-modal-card .field textarea,.order-modal-card .field select{width:100%;background:rgba(255,255,255,.045);border:1px solid var(--glass-brd);border-radius:12px;padding:12px 14px;color:var(--ink);font:inherit;font-size:15px;transition:border-color .25s,background .25s}
+.order-modal-card .field input:focus,.order-modal-card .field textarea:focus,.order-modal-card .field select:focus{outline:none;border-color:rgba(216,180,106,.65);background:rgba(255,255,255,.065)}
+.order-modal-card .field select option{background:#111119;color:var(--ink)}
 .order-modal-card .field input::placeholder,.order-modal-card .field textarea::placeholder{color:var(--ink-faint)}
 .order-modal-card .field textarea{resize:vertical;min-height:78px;line-height:1.8}
 .order-modal-card .field small{display:block;margin-top:6px;color:var(--ink-faint);font-size:11.5px;line-height:1.8}
-.order-price-preview{margin:4px 0 14px;padding:10px 13px;border:1px solid rgba(216,180,106,.28);border-radius:12px;background:rgba(216,180,106,.07);color:var(--gold);font-weight:800;font-size:14px}
+.order-price-preview{margin:4px 0 14px;padding:12px 14px;border:1px solid rgba(216,180,106,.28);border-radius:12px;background:rgba(216,180,106,.07);color:var(--gold);font-size:13px;line-height:1.9}.quote-line{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.quote-line b{font-weight:800;text-align:left}.quote-total{border-top:1px solid rgba(216,180,106,.28);margin-top:6px;padding-top:7px;font-size:15px;font-weight:900}.quote-note{display:block;margin-top:7px;color:var(--ink-faint);font-size:11px;font-weight:500}
 .order-modal-card #order-submit{width:100%;margin-top:3px}
 .security-callout{padding:11px 13px;margin:12px 0;border-radius:12px;border:1px solid rgba(94,231,255,.24);background:rgba(94,231,255,.055);color:#b8eef6;font-size:12px;line-height:1.9}
 .order-success{text-align:center}

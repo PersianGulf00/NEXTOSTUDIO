@@ -193,10 +193,11 @@
       <form id="order-form" novalidate>
         <input type="hidden" id="order-product-id" />
         <div class="field" id="quantity-field"><label for="order-quantity">مقدار</label><input id="order-quantity" type="number" inputmode="decimal" min="1" step="1" required /><small id="quantity-help"></small></div>
+        <div class="field" id="order-network-field" hidden><label for="order-network">شبکه انتقال</label><select id="order-network" required></select><small>کارمزد شبکه برای شبکه انتخابی جداگانه در پیش‌فاکتور نمایش داده می‌شود.</small></div>
         <div class="field"><label for="order-contact">راه ارتباطی برای پاسخ <b>*</b></label><input id="order-contact" type="text" maxlength="120" autocomplete="off" placeholder="مثلاً @username یا ایمیل" required /><small>فقط راه ارتباطی عمومی؛ از ارسال رمز یا اطلاعات محرمانه خودداری کن.</small></div>
         <div class="field"><label id="destination-label" for="order-destination">اطلاعات تحویل</label><textarea id="order-destination" rows="3" maxlength="500" placeholder="جزئیات لازم برای این سفارش" required></textarea><small id="destination-help"></small></div>
         <p id="crypto-warning" class="security-callout" hidden>فقط شبکه و نشانی عمومی کیف پول را بنویس. عبارت بازیابی، کلید خصوصی یا رمز کیف پول را ارسال نکن.</p>
-        <p id="order-price-preview" class="order-price-preview" hidden></p>
+        <div id="order-price-preview" class="order-price-preview" hidden aria-live="polite"></div>
         <button type="submit" class="btn btn-primary btn-big" id="order-submit"><span class="btn-label">ثبت درخواست سفارش</span></button>
         <p id="order-status" class="form-status" role="status" aria-live="polite"></p>
       </form>
