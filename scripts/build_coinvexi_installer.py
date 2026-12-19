@@ -114,7 +114,7 @@ fi
 
 chmod +x install.sh update.sh
 log "Running the automatic installer; this may take a few minutes…"
-API_PORT="$API_PORT" DOMAIN="$DOMAIN" SSL_EMAIL="$SSL_EMAIL" bash install.sh --domain "$DOMAIN" --ssl "$SSL_EMAIL"
+API_PORT="$API_PORT" DOMAIN="$DOMAIN" SSL_EMAIL="$SSL_EMAIL" COINVEXI_USE_PREBUILT_DIST=1 bash install.sh --domain "$DOMAIN" --ssl "$SSL_EMAIL"
 
 PUBLIC_IP="$(curl -fsS --max-time 4 https://api.ipify.org 2>/dev/null || echo '<SERVER-IP>')"
 DISPLAY_DOMAIN="$DOMAIN"
@@ -132,8 +132,13 @@ echo "${c_dim}Review product names, support and payment instructions in the admi
 
 
 def main() -> None:
+    dist_dir = APP / "dist"
+    if not (dist_dir / "index.html").is_file():
+        raise SystemExit("Build coinvexi-app first with `npm ci && npm run build`.")
+    dist_files = sorted(path.relative_to(APP).as_posix() for path in dist_dir.rglob("*") if path.is_file())
+    embedded_files = [*FILES, *dist_files]
     parts = [HEADER]
-    for relative in FILES:
+    for relative in embedded_files:
         data = (APP / relative).read_bytes()
         digest = hashlib.sha256(data).hexdigest()
         payload = base64.b64encode(gzip.compress(data, compresslevel=9, mtime=0)).decode("ascii")
@@ -145,7 +150,7 @@ def main() -> None:
     parts.append(FOOTER)
     OUTPUT.write_text("".join(parts), encoding="utf-8")
     OUTPUT.chmod(0o755)
-    print(f"Wrote {OUTPUT.relative_to(ROOT)} ({OUTPUT.stat().st_size:,} bytes; {len(FILES)} embedded files)")
+    print(f"Wrote {OUTPUT.relative_to(ROOT)} ({OUTPUT.stat().st_size:,} bytes; {len(embedded_files)} embedded files, including the prebuilt storefront)")
 
 
 if __name__ == "__main__":

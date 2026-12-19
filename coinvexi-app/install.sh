@@ -114,13 +114,17 @@ ensure_node() {
 
 cd "$SCRIPT_DIR"
 ensure_node
-command -v npm >/dev/null 2>&1 || die "npm پیدا نشد."
-log "در حال نصب وابستگی‌ها…"
-if [[ -f package-lock.json ]]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
-log "در حال ساخت نسخه نهایی فروشگاه…"
-npm run build
-[[ -f dist/index.html ]] || die "ساخت فروشگاه ناموفق بود: dist/index.html پیدا نشد."
-ok "ساخت فروشگاه انجام شد ($(du -sh dist | cut -f1))"
+if [[ "${COINVEXI_USE_PREBUILT_DIST:-0}" == "1" && -f dist/index.html ]]; then
+  ok "نسخه ازپیش‌ساخته‌شده فروشگاه آماده است؛ ساخت روی سرور رد می‌شود."
+else
+  command -v npm >/dev/null 2>&1 || die "npm پیدا نشد."
+  log "در حال نصب وابستگی‌ها…"
+  if [[ -f package-lock.json ]]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
+  log "در حال ساخت نسخه نهایی فروشگاه…"
+  npm run build
+fi
+[[ -f dist/index.html ]] || die "نسخه فروشگاه پیدا نشد: dist/index.html موجود نیست."
+ok "فایل‌های آماده فروشگاه: $(du -sh dist | cut -f1)"
 
 log "در حال انتشار فایل‌های سایت در ${WEB_ROOT}…"
 mkdir -p "$WEB_ROOT"
