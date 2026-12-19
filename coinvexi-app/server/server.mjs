@@ -551,7 +551,7 @@ function validTonAddress(value) {
 }
 function publicProduct(product) {
   const { id, category, name, description, unit, priceMode, minQuantity, maxQuantity, quantityStep, enabled } = product;
-  const publicData = { id, category, name, description, unit, priceMode, priceToman: priceMode === 'fixed' ? product.priceToman : 0, minQuantity, maxQuantity, quantityStep, enabled };
+  const publicData = { id, category, name, description, unit, priceMode, priceToman: priceMode === 'fixed' ? (quotePrice(product.priceToman) ?? 0) : 0, minQuantity, maxQuantity, quantityStep, enabled };
   if (priceMode === 'tabdeal') publicData.networks = (Array.isArray(product.networks) ? product.networks : []).map(({ id: networkId, name: networkName, feeToman }) => ({ id: networkId, name: networkName, feeToman }));
   if (priceMode === 'fragment-ton') publicData.fragmentProduct = product.fragmentProduct;
   if (priceMode === 'ton-sell') publicData.marketQuote = 'TONIRT';
@@ -624,9 +624,10 @@ function parseProduct(body, existing = null) {
   if (priceMode === 'ton-sell' && category !== 'crypto') return { error: 'فروش TON فقط در دستهٔ رمزارز قابل استفاده است.' };
   if (priceMode === 'ton-sell' && id !== 'crypto-gram-sell') return { error: 'شناسهٔ محصول فروش TON ثابت است و امکان ساخت نمونهٔ تکراری ندارد.' };
   if (['telegram-ton', 'fragment-ton'].includes(priceMode) && category !== 'telegram') return { error: 'قیمت‌گذاری TON/Fragment فقط برای خدمات تلگرام قابل استفاده است.' };
-  const priceToman = priceMode === 'fixed' ? Math.round(Number(body.priceToman)) : 0;
-  if (priceMode === 'fixed' && (!Number.isFinite(priceToman) || priceToman < 1 || priceToman > 1_000_000_000_000))
+  const inputPriceToman = priceMode === 'fixed' ? Math.round(Number(body.priceToman)) : 0;
+  if (priceMode === 'fixed' && (!Number.isFinite(inputPriceToman) || inputPriceToman < 1 || inputPriceToman > 1_000_000_000_000))
     return { error: 'قیمت فروش ثابت باید عدد صحیحی بین ۱ تا ۱٬۰۰۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان باشد.' };
+  const priceToman = priceMode === 'fixed' ? Number(roundDownTomanToThousand(BigInt(inputPriceToman))) : 0;
   const minQuantity = Number(body.minQuantity);
   const maxQuantity = Number(body.maxQuantity);
   const quantityStep = Number(body.quantityStep);
@@ -735,10 +736,16 @@ function getPublicConfig() {
     paymentCardHolder: cleanText(settings.paymentCardHolder, 80),
   };
 }
+function roundDownTomanToThousand(value) {
+  const amount = typeof value === 'bigint' ? value : BigInt(Math.round(Number(value)));
+  return amount >= 1_000n ? (amount / 1_000n) * 1_000n : amount;
+}
 function quotePrice(raw) {
   if (raw === null || raw === undefined || String(raw).trim() === '') return null;
   const value = Math.round(Number(raw));
-  return Number.isFinite(value) && value >= 0 && value <= 1_000_000_000_000 ? value : null;
+  return Number.isFinite(value) && value >= 0 && value <= 1_000_000_000_000
+    ? Number(roundDownTomanToThousand(BigInt(value)))
+    : null;
 }
 function tabdealUnavailable() {
   const error = new Error('دریافت نرخ زنده از Tabdeal موقتاً در دسترس نیست؛ نرخ را دوباره بررسی کن.');
@@ -930,8 +937,9 @@ function calculateTelegramTonAmounts(product, quantity, trade) {
   const unitPriceToman = calculateTelegramTonUnitPrice(product, trade);
   const quantityScaled = parseScaledDecimal(quantity);
   if (!unitPriceToman || !quantityScaled || quantityScaled <= 0n) return null;
-  const totalToman = (unitPriceToman * quantityScaled + DECIMAL_SCALE / 2n) / DECIMAL_SCALE;
-  if (totalToman < 1n || totalToman > 1_000_000_000_000n) return null;
+  const rawTotalToman = (unitPriceToman * quantityScaled + DECIMAL_SCALE / 2n) / DECIMAL_SCALE;
+  if (rawTotalToman < 1n || rawTotalToman > 1_000_000_000_000n) return null;
+  const totalToman = roundDownTomanToThousand(rawTotalToman);
   return { sellUnitRateToman: String(unitPriceToman), subtotalToman: Number(totalToman), totalToman: Number(totalToman) };
 }
 function calculateTonSellAmounts(quantity, trade, discountBps = 0) {
@@ -996,8 +1004,9 @@ function calculateFragmentAmounts(product, quantity, conversion, prices) {
   const baseTotalTomanScaled = (basePriceScaled * trade.priceScaled + DECIMAL_SCALE / 2n) / DECIMAL_SCALE;
   const profitTomanScaled = BigInt(product.profitTomanPerUnit || 0) * quantityScaled;
   const totalTomanScaled = baseTotalTomanScaled + profitTomanScaled;
-  const totalToman = roundScaledToInteger(totalTomanScaled);
-  if (totalToman < 1n || totalToman > 1_000_000_000_000n) return null;
+  const rawTotalToman = roundScaledToInteger(totalTomanScaled);
+  if (rawTotalToman < 1n || rawTotalToman > 1_000_000_000_000n) return null;
+  const totalToman = roundDownTomanToThousand(rawTotalToman);
   let sellUnitRateToman = null;
   if (product.fragmentProduct === 'stars') {
     const pricePerStar = currency === 'TON' ? prices.starsPerUnitTon : prices.starsPerUnitUsdt;
@@ -1047,9 +1056,11 @@ function calculateLiveAmounts(product, quantity, trade, network) {
   const saleUnitScaled = roundPercent(trade.priceScaled, product.markupBps);
   const subtotalToman = roundScaledToInteger(saleTotalScaled);
   const networkFeeToman = BigInt(network.feeToman);
-  const totalToman = subtotalToman + networkFeeToman;
+  const rawTotalToman = subtotalToman + networkFeeToman;
   const maxToman = 1_000_000_000_000n;
-  if (subtotalToman < 1n || totalToman > maxToman || totalToman < 1n) return null;
+  if (subtotalToman < 1n || rawTotalToman > maxToman || rawTotalToman < 1n) return null;
+  const totalToman = roundDownTomanToThousand(rawTotalToman);
+  if (totalToman < 1n) return null;
   return {
     baseUnitPriceToman: trade.price,
     baseTotalToman: String(roundScaledToInteger(baseTotalScaled)),
@@ -1445,7 +1456,10 @@ const server = http.createServer(async (req, res) => {
         liveQuoteRequestHash = requestHash;
       }
       const trackingSecret = crypto.randomBytes(18).toString('base64url');
-      const totalToman = product.priceMode === 'fixed' ? Math.round(product.priceToman * quantity) : liveQuote?.totalToman ?? null;
+      const fixedUnitPriceToman = product.priceMode === 'fixed' ? (quotePrice(product.priceToman) ?? 0) : null;
+      const totalToman = product.priceMode === 'fixed'
+        ? Number(roundDownTomanToThousand(BigInt(Math.round(fixedUnitPriceToman * quantity))))
+        : liveQuote?.totalToman ?? null;
       if (totalToman !== null && (!Number.isSafeInteger(totalToman) || totalToman < 1 || totalToman > 1_000_000_000_000))
         return sendJson(res, 400, { error: 'مبلغ این سفارش از سقف مجاز سامانه بیشتر است؛ مقدار کمتری وارد کن یا با پشتیبانی تماس بگیر.' });
       const order = {
@@ -1457,7 +1471,7 @@ const server = http.createServer(async (req, res) => {
         quantity,
         unit: product.unit,
         priceMode: product.priceMode,
-        priceToman: product.priceMode === 'fixed' ? product.priceToman : null,
+        priceToman: fixedUnitPriceToman,
         baseUnitPriceToman: liveQuote?.baseUnitPriceToman ?? null,
         baseTotalToman: liveQuote?.baseTotalToman ?? null,
         sellUnitRateToman: liveQuote?.sellUnitRateToman ?? null,

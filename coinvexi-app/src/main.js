@@ -21,6 +21,11 @@ const faDigitsToEn = (value) => String(value ?? '')
   .replace(/[۰-۹]/g, (digit) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))
   .replace(/[٠-٩]/g, (digit) => '٠١٢٣٤٥٦٧٨٩'.indexOf(digit));
 const faNum = (value, fractionDigits = 0) => Number(value || 0).toLocaleString('fa-IR', { maximumFractionDigits: fractionDigits });
+const roundProductToman = (value) => {
+  const amount = Math.round(Number(value));
+  return Number.isFinite(amount) && amount >= 1000 ? Math.floor(amount / 1000) * 1000 : amount;
+};
+const faProductPrice = (value) => faNum(roundProductToman(value));
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[char]));
@@ -175,17 +180,17 @@ const isLivePriceMode = (mode) => ['tabdeal', 'telegram-ton', 'fragment-ton'].in
 const priceLabel = (product) => {
   if (product.priceMode === 'ton-sell') {
     const price = livePrices.get(product.id);
-    return price?.available ? `${faNum(price.sellUnitRateToman)} تومان` : 'فعلاً ناموجود';
+    return price?.available ? `${faProductPrice(price.sellUnitRateToman)} تومان` : 'فعلاً ناموجود';
   }
   if (isLivePriceMode(product.priceMode)) {
     const price = livePrices.get(product.id);
     if (!price?.available) return 'فعلاً ناموجود';
     if (product.priceMode === 'fragment-ton' && product.fragmentProduct === 'premium') {
-      return `${faNum(price.startingPriceToman)} تومان`;
+      return `${faProductPrice(price.startingPriceToman)} تومان`;
     }
-    return `${faNum(price.sellUnitRateToman)} تومان`;
+    return `${faProductPrice(price.sellUnitRateToman)} تومان`;
   }
-  if (product.priceMode === 'fixed' && Number(product.priceToman) > 0) return `${faNum(product.priceToman)} تومان`;
+  if (product.priceMode === 'fixed' && Number(product.priceToman) > 0) return `${faProductPrice(product.priceToman)} تومان`;
   return 'قیمت پس از استعلام';
 };
 
@@ -539,7 +544,7 @@ function updatePricePreview() {
   }
   if (selectedProduct.priceMode === 'fixed' && Number(selectedProduct.priceToman) > 0) {
     const quantity = Number($('#order-quantity')?.value || 1);
-    const total = Math.round(quantity * Number(selectedProduct.priceToman));
+    const total = roundProductToman(Math.round(quantity * Number(selectedProduct.priceToman)));
     preview.textContent = `مبلغ فروش تقریبی این درخواست: ${faNum(total)} تومان — پرداخت فقط پس از تأیید مدیریت`;
     preview.hidden = false;
   } else {

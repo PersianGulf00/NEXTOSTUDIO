@@ -292,7 +292,7 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     assert.equal('trackingSecretHash' in adminOrders.data.orders[0], false);
     const update = await call(base, `/api/admin/orders/${quoteOrder.data.code}/update`, {
       method: 'POST', cookie: adminCookie,
-      body: { status: 'quoted', totalToman: 250000, adminMessage: 'نرخ و شبکه پیش از پرداخت تأیید شد.' },
+      body: { status: 'quoted', totalToman: 250354, adminMessage: 'نرخ و شبکه پیش از پرداخت تأیید شد.' },
     });
     assert.equal(update.status, 200);
     const tracked = await call(base, '/api/orders/track', {
@@ -317,16 +317,23 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
       method: 'POST', cookie: adminCookie,
       body: {
         category: 'crypto', name: 'رمزارز آزمایشی', description: 'قیمت و توضیح ویرایش‌شده',
-        unit: 'TST', priceMode: 'fixed', priceToman: 1100,
+        unit: 'TST', priceMode: 'fixed', priceToman: 8456354,
         minQuantity: 1, maxQuantity: 10, quantityStep: 0.5, enabled: true,
       },
     });
     assert.equal(editedProduct.status, 200);
+    const fixedProductPublic = (await call(base, '/api/products')).data.products.find((product) => product.id === 'test-fixed');
+    assert.equal(fixedProductPublic.priceToman, 8456000, 'fixed product prices should display with the last three digits rounded down');
+    const fixedSingleOrder = await call(base, '/api/orders', {
+      method: 'POST', body: { productId: 'test-fixed', quantity: 1, contact: 'test@example.com', destination: 'TST network public wallet' },
+    });
+    assert.equal(fixedSingleOrder.status, 201);
+    assert.equal(fixedSingleOrder.data.totalToman, 8456000);
     const fixedOrder = await call(base, '/api/orders', {
       method: 'POST', body: { productId: 'test-fixed', quantity: 2.5, contact: 'test@example.com', destination: 'TST network public wallet' },
     });
     assert.equal(fixedOrder.status, 201);
-    assert.equal(fixedOrder.data.totalToman, 2750);
+    assert.equal(fixedOrder.data.totalToman, 21140000);
 
     const allMarketsResponse = await call(base, '/api/admin/tabdeal/markets', { cookie: adminCookie });
     assert.equal(allMarketsResponse.status, 200);
@@ -430,6 +437,18 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
       body: { supportTelegram: '', paymentInstructions: '', tabdealEnabled: true },
     });
     assert.equal(enabledTabdeal.status, 200);
+    const roundTestPremium = await call(base, '/api/admin/products', {
+      method: 'POST', cookie: adminCookie,
+      body: {
+        id: 'rounded-premium', category: 'telegram', name: 'Premium با قیمت رند', description: '', unit: 'ماه',
+        priceMode: 'fragment-ton', fragmentProduct: 'premium', profitTomanPerUnit: 118,
+        minQuantity: 3, maxQuantity: 12, quantityStep: 3, enabled: true,
+      },
+    });
+    assert.equal(roundTestPremium.status, 201);
+    const roundedPremiumQuote = await call(base, `/api/quotes?${new URLSearchParams({ productId: 'rounded-premium', quantity: '3' })}`);
+    assert.equal(roundedPremiumQuote.status, 200);
+    assert.equal(roundedPremiumQuote.data.totalToman, 7000000, '7,000,354 should be charged as 7,000,000');
     const liveRates = await call(base, '/api/prices');
     assert.equal(liveRates.status, 200);
     const fragmentStarsRate = liveRates.data.prices.find((price) => price.productId === 'tg-stars');
@@ -521,7 +540,7 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     assert.equal(gramQuote.data.sellUnitRateToman, '227144.1');
     assert.equal(gramQuote.data.subtotalToman, 227144);
     assert.equal(gramQuote.data.networkFeeToman, 700);
-    assert.equal(gramQuote.data.totalToman, 227844);
+    assert.equal(gramQuote.data.totalToman, 227000);
     const publicTelegramTonProduct = (await call(base, '/api/products')).data.products.find((product) => product.id === 'tg-ton-premium');
     assert.equal(publicTelegramTonProduct.description, 'اشتراک پریمیوم؛ مبلغ نهایی پیش از پرداخت نمایش داده می‌شود.');
     assert.equal(publicTelegramTonProduct.priceMode, 'telegram-ton');
@@ -557,14 +576,14 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     assert.equal(tinyBtcQuote.status, 200);
     assert.equal(tinyBtcQuote.data.sellUnitRateToman, '512500000000');
     assert.equal(tinyBtcQuote.data.subtotalToman, 5125, 'small exponential-form quantities must be converted exactly');
-    assert.equal(tinyBtcQuote.data.totalToman, 5125);
+    assert.equal(tinyBtcQuote.data.totalToman, 5000, 'customer-facing totals should be rounded down to a whole thousand');
     const quoteQuery = new URLSearchParams({ productId: 'live-usdt', quantity: '2', networkId: 'net-trc20' });
     const liveQuote = await call(base, `/api/quotes?${quoteQuery}`);
     assert.equal(liveQuote.status, 200);
     assert.equal(liveQuote.data.sellUnitRateToman, '102500');
     assert.equal(liveQuote.data.subtotalToman, 205000);
     assert.equal(liveQuote.data.networkFeeToman, 700);
-    assert.equal(liveQuote.data.totalToman, 205700);
+    assert.equal(liveQuote.data.totalToman, 205000);
     assert.equal(liveQuote.data.networkName, 'TRC20');
     assert.equal('baseUnitPriceToman' in liveQuote.data, false);
     assert.equal('baseTotalToman' in liveQuote.data, false);
@@ -579,7 +598,7 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     assert.equal(missingMemo.status, 400, 'an unchecked no-memo box must require the network memo/tag');
     const liveOrder = await call(base, '/api/orders', { method: 'POST', body: liveOrderBody });
     assert.equal(liveOrder.status, 201);
-    assert.equal(liveOrder.data.totalToman, 205700);
+    assert.equal(liveOrder.data.totalToman, 205000);
     assert.equal(liveOrder.data.networkFeeToman, 700);
     assert.equal(liveOrder.data.sellUnitRateToman, '102500');
     assert.equal('baseUnitPriceToman' in liveOrder.data, false);
@@ -616,7 +635,7 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
       method: 'POST', body: { code: liveOrder.data.code, secret: liveOrder.data.trackSecret },
     });
     assert.equal(liveTrackedOrder.status, 200);
-    assert.equal(liveTrackedOrder.data.totalToman, 205700);
+    assert.equal(liveTrackedOrder.data.totalToman, 205000);
     assert.equal(liveTrackedOrder.data.subtotalToman, 205000);
     assert.equal(liveTrackedOrder.data.networkFeeToman, 700);
     assert.equal('destination' in liveTrackedOrder.data, false);
