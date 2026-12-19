@@ -43,6 +43,50 @@ function cookieFrom(response) {
   return cookie;
 }
 
+async function startIsolatedApi(dataDir, setupToken) {
+  const port = await freePort();
+  const child = spawn(process.execPath, [SERVER_FILE], {
+    env: { ...process.env, API_PORT:String(port), API_HOST:'127.0.0.1', DATA_DIR:dataDir, ADMIN_SETUP_TOKEN:setupToken, NODE_ENV:'test' },
+    stdio:['ignore','pipe','pipe'],
+  });
+  let logs = '';
+  child.stdout.setEncoding('utf8').on('data', (chunk) => { logs += chunk; });
+  child.stderr.setEncoding('utf8').on('data', (chunk) => { logs += chunk; });
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      if (child.exitCode !== null) throw new Error(`API exited before starting:\n${logs}`);
+      try {
+        const health = await call(base, '/healthz');
+        if (health.status === 200 && health.data.ok) return { child, base };
+      } catch { /* Wait for the server to bind. */ }
+      await wait(50);
+    }
+    throw new Error(`API did not start in time:\n${logs}`);
+  } catch (error) {
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = once(child, 'exit');
+      child.kill('SIGTERM');
+      await exited;
+    }
+    throw error;
+  }
+}
+
+async function stopApiProcess(child) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  const stopped = await new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), 2_000);
+    child.once('exit', () => { clearTimeout(timer); resolve(true); });
+    child.kill('SIGTERM');
+  });
+  if (!stopped && child.exitCode === null && child.signalCode === null) {
+    const exited = once(child, 'exit');
+    child.kill('SIGKILL');
+    await exited;
+  }
+}
+
 function createFriendlyTonAddress() {
   const payload = Buffer.alloc(36);
   payload[0] = 0x51;
@@ -612,6 +656,9 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
       body: { currentPassword: 'InitialSecurePass123!', newPassword: 'ReplacementSecurePass123!' },
     });
     assert.equal(changedPassword.status, 200);
+    const refreshedAdminCookie = cookieFrom(changedPassword);
+    assert.equal((await call(base, '/api/admin/state', { cookie: refreshedAdminCookie })).data.authenticated, true);
+    assert.equal((await call(base, '/api/admin/state', { cookie: adminCookie })).data.authenticated, false, 'changing the admin password revokes previous sessions');
     const loggedIn = await call(base, '/api/admin/login', {
       method: 'POST', body: { password: 'ReplacementSecurePass123!' },
     });
@@ -715,6 +762,54 @@ test('clears obsolete saved TON markets from Fragment products at startup', { ti
         await forcedExit;
       }
     }
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('admin and customer login sessions survive API restarts without storing raw tokens', { timeout: 20_000 }, async () => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'coinvexi-persistent-sessions-'));
+  const setupToken = randomBytes(32).toString('hex');
+  const processes = [];
+  try {
+    let api = await startIsolatedApi(dataDir, setupToken);
+    processes.push(api.child);
+    const setup = await call(api.base, '/api/admin/setup', {
+      method: 'POST', body: { setupToken, password: 'PersistentAdminSecure123!' },
+    });
+    assert.equal(setup.status, 201, JSON.stringify(setup.data));
+    const adminCookie = cookieFrom(setup);
+    assert.match(setup.headers.get('set-cookie') || '', /Max-Age=2592000/);
+
+    const registration = await call(api.base, '/api/wallet/register', {
+      method: 'POST', body: { username: 'persistent_user', password: '1234' },
+    });
+    assert.equal(registration.status, 201, JSON.stringify(registration.data));
+    const customerCookie = registration.headers.get('set-cookie')?.split(';', 1)[0] || '';
+    assert.ok(customerCookie.startsWith('coinvexi_customer='));
+    assert.match(registration.headers.get('set-cookie') || '', /Max-Age=2592000/);
+
+    const sessionFile = path.join(dataDir, 'coinvexi-sessions.json');
+    const savedSessions = await readFile(sessionFile, 'utf8');
+    assert.equal(savedSessions.includes(adminCookie.split('=', 2)[1]), false, 'admin bearer token must not be stored in clear text');
+    assert.equal(savedSessions.includes(customerCookie.split('=', 2)[1]), false, 'customer bearer token must not be stored in clear text');
+    assert.equal((await stat(sessionFile)).mode & 0o777, 0o600, 'the persistent session file must be owner-only');
+
+    await stopApiProcess(api.child);
+    api = await startIsolatedApi(dataDir, setupToken);
+    processes.push(api.child);
+    const adminState = await call(api.base, '/api/admin/state', { cookie: adminCookie });
+    assert.equal(adminState.data.authenticated, true, 'management login should remain valid after restart');
+    assert.equal((await call(api.base, '/api/admin/products', { cookie: adminCookie })).status, 200);
+    const customerState = await call(api.base, '/api/wallet/session', { cookie: customerCookie });
+    assert.equal(customerState.data.authenticated, true, 'customer login should remain valid after restart');
+    assert.equal(customerState.data.username, 'persistent_user');
+
+    assert.equal((await call(api.base, '/api/admin/logout', { method: 'POST', cookie: adminCookie })).status, 200);
+    assert.equal((await call(api.base, '/api/admin/state', { cookie: adminCookie })).data.authenticated, false);
+    assert.equal((await call(api.base, '/api/wallet/logout', { method: 'POST', cookie: customerCookie })).status, 200);
+    assert.equal((await call(api.base, '/api/wallet/session', { cookie: customerCookie })).data.authenticated, false);
+  } finally {
+    for (const child of processes) await stopApiProcess(child);
     await rm(dataDir, { recursive: true, force: true });
   }
 });

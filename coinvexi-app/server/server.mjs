@@ -20,9 +20,11 @@ const PRODUCTS_FILE = path.join(DATA_DIR, 'coinvexi-products.json');
 const ORDERS_FILE = path.join(DATA_DIR, 'coinvexi-orders.json');
 const WALLETS_FILE = path.join(DATA_DIR, 'coinvexi-wallets.json');
 const WALLET_KEY_FILE = path.join(DATA_DIR, 'coinvexi-wallet.key');
+const SESSION_FILE = path.join(DATA_DIR, 'coinvexi-sessions.json');
 const BOOTSTRAP_TOKEN = String(process.env.ADMIN_SETUP_TOKEN || '').trim();
 const MAX_BODY_BYTES = 64 * 1024;
-const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+// Keep sessions through application restarts/deploys; require a fresh login after 30 days.
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const SESSION_COOKIE = 'coinvexi_admin';
 const CUSTOMER_SESSION_COOKIE = 'coinvexi_customer';
 const ORDER_STATUSES = new Set(['pending_quote', 'quoted', 'payment_pending', 'paid', 'completed', 'cancelled']);
@@ -187,8 +189,39 @@ if (!fs.existsSync(SETTINGS_FILE)) saveJson(SETTINGS_FILE, settings);
 if (!fs.existsSync(PRODUCTS_FILE) || migratedProducts) saveJson(PRODUCTS_FILE, products);
 if (!fs.existsSync(WALLETS_FILE)) saveJson(WALLETS_FILE, walletStore);
 
-const sessions = new Map();
-const customerSessions = new Map();
+const sha256 = (text) => crypto.createHash('sha256').update(String(text)).digest('hex');
+const storedSessionsValue = loadJson(SESSION_FILE, { admin: [], customer: [] });
+const storedSessions = storedSessionsValue && typeof storedSessionsValue === 'object' && !Array.isArray(storedSessionsValue)
+  ? storedSessionsValue
+  : { admin: [], customer: [] };
+function restoreSessions(records, customerSessionsOnly = false) {
+  const restored = new Map();
+  if (!Array.isArray(records)) return restored;
+  const now = Date.now();
+  for (const record of records) {
+    if (!record || typeof record !== 'object' || typeof record.tokenHash !== 'string' || !/^[a-f0-9]{64}$/.test(record.tokenHash)
+      || !Number.isSafeInteger(record.expiresAt) || record.expiresAt <= now) continue;
+    if (customerSessionsOnly) {
+      if (typeof record.customerId !== 'string' || !walletStore.customers.some((customer) => customer.id === record.customerId)) continue;
+      restored.set(record.tokenHash, { customerId: record.customerId, expiresAt: record.expiresAt });
+    } else {
+      restored.set(record.tokenHash, { expiresAt: record.expiresAt });
+    }
+  }
+  return restored;
+}
+const sessions = settings.adminPassHash ? restoreSessions(storedSessions.admin) : new Map();
+const customerSessions = restoreSessions(storedSessions.customer, true);
+function saveSessionStore() {
+  const now = Date.now();
+  const serialize = (sessionMap, includeCustomerId = false) => [...sessionMap]
+    .filter(([, session]) => session.expiresAt > now)
+    .map(([tokenHash, session]) => includeCustomerId
+      ? { tokenHash, customerId: session.customerId, expiresAt: session.expiresAt }
+      : { tokenHash, expiresAt: session.expiresAt });
+  saveJson(SESSION_FILE, { admin: serialize(sessions), customer: serialize(customerSessions, true) });
+}
+saveSessionStore();
 const rateBuckets = new Map();
 const tabdealPriceCache = new Map();
 const customerQuotes = new Map();
@@ -202,8 +235,6 @@ let tabdealCredentials = {
   apiKey: typeof storedTabdealCredentials?.apiKey === 'string' ? storedTabdealCredentials.apiKey : '',
   apiSecret: typeof storedTabdealCredentials?.apiSecret === 'string' ? storedTabdealCredentials.apiSecret : '',
 };
-const sha256 = (text) => crypto.createHash('sha256').update(String(text)).digest('hex');
-
 function rateLimited(key, limit, windowMs) {
   const now = Date.now();
   const entry = rateBuckets.get(key);
@@ -217,9 +248,18 @@ function rateLimited(key, limit, windowMs) {
 }
 setInterval(() => {
   const cutoff = Date.now() - 60 * 60 * 1000;
+  let sessionsExpired = false;
   for (const [key, value] of rateBuckets) if (value.start < cutoff) rateBuckets.delete(key);
-  for (const [token, value] of sessions) if (value.expiresAt < Date.now()) sessions.delete(token);
-  for (const [token, value] of customerSessions) if (value.expiresAt < Date.now()) customerSessions.delete(token);
+  for (const [tokenHash, value] of sessions) {
+    if (value.expiresAt < Date.now()) sessionsExpired = sessions.delete(tokenHash) || sessionsExpired;
+  }
+  for (const [tokenHash, value] of customerSessions) {
+    if (value.expiresAt < Date.now()) sessionsExpired = customerSessions.delete(tokenHash) || sessionsExpired;
+  }
+  if (sessionsExpired) {
+    try { saveSessionStore(); }
+    catch (error) { console.error(`[coinvexi] Could not prune expired sessions: ${error.message}`); }
+  }
 }, 10 * 60 * 1000).unref();
 
 function newOrderCode() {
@@ -315,12 +355,13 @@ function cookieToken(req) {
 }
 function getAdmin(req) {
   const token = cookieToken(req);
-  const session = token ? sessions.get(token) : null;
+  const tokenHash = token ? sha256(token) : '';
+  const session = tokenHash ? sessions.get(tokenHash) : null;
   if (!session || session.expiresAt < Date.now()) {
-    if (token) sessions.delete(token);
+    if (tokenHash && sessions.delete(tokenHash)) saveSessionStore();
     return '';
   }
-  return token;
+  return tokenHash;
 }
 function requireAdmin(req, res) {
   if (getAdmin(req)) return true;
@@ -329,7 +370,10 @@ function requireAdmin(req, res) {
 }
 function newAdminSession(req, res) {
   const token = crypto.randomBytes(32).toString('base64url');
-  sessions.set(token, { expiresAt: Date.now() + SESSION_TTL_MS });
+  const tokenHash = sha256(token);
+  sessions.set(tokenHash, { expiresAt: Date.now() + SESSION_TTL_MS });
+  try { saveSessionStore(); }
+  catch (error) { sessions.delete(tokenHash); throw error; }
   const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
   res.setHeader('Set-Cookie', `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${secure}`);
 }
@@ -339,12 +383,15 @@ function walletCookieToken(req) {
 }
 function getWalletCustomer(req) {
   const token = walletCookieToken(req);
-  const session = token ? customerSessions.get(token) : null;
+  const tokenHash = token ? sha256(token) : '';
+  const session = tokenHash ? customerSessions.get(tokenHash) : null;
   if (!session || session.expiresAt < Date.now()) {
-    if (token) customerSessions.delete(token);
+    if (tokenHash && customerSessions.delete(tokenHash)) saveSessionStore();
     return null;
   }
-  return walletStore.customers.find((customer) => customer.id === session.customerId) || null;
+  const customer = walletStore.customers.find((item) => item.id === session.customerId) || null;
+  if (!customer && customerSessions.delete(tokenHash)) saveSessionStore();
+  return customer;
 }
 function requireWalletCustomer(req, res) {
   const customer = getWalletCustomer(req);
@@ -354,13 +401,16 @@ function requireWalletCustomer(req, res) {
 }
 function newWalletSession(req, res, customer) {
   const token = crypto.randomBytes(32).toString('base64url');
-  customerSessions.set(token, { customerId: customer.id, expiresAt: Date.now() + SESSION_TTL_MS });
+  const tokenHash = sha256(token);
+  customerSessions.set(tokenHash, { customerId: customer.id, expiresAt: Date.now() + SESSION_TTL_MS });
+  try { saveSessionStore(); }
+  catch (error) { customerSessions.delete(tokenHash); throw error; }
   const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
   res.setHeader('Set-Cookie', `${CUSTOMER_SESSION_COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${secure}`);
 }
 function clearWalletSession(req, res) {
   const token = walletCookieToken(req);
-  if (token) customerSessions.delete(token);
+  if (token && customerSessions.delete(sha256(token))) saveSessionStore();
   const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
   res.setHeader('Set-Cookie', `${CUSTOMER_SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}`);
 }
@@ -1561,7 +1611,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (pathname === '/api/admin/logout' && req.method === 'POST') {
       const token = cookieToken(req);
-      if (token) sessions.delete(token);
+      if (token && sessions.delete(sha256(token))) saveSessionStore();
       const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
       return sendJson(res, 200, { ok: true }, { 'Set-Cookie': `${SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}` });
     }
@@ -1880,6 +1930,9 @@ const server = http.createServer(async (req, res) => {
         if (nextPassword.length < 12 || nextPassword.length > 128) return sendJson(res, 400, { error: 'رمز جدید باید بین ۱۲ تا ۱۲۸ نویسه باشد.' });
         settings.adminPassHash = hashPassword(nextPassword);
         saveSettings();
+        sessions.clear();
+        saveSessionStore();
+        newAdminSession(req, res);
         return sendJson(res, 200, { ok: true });
       }
       return sendJson(res, 404, { error: 'مسیر مدیریتی پیدا نشد.' });
