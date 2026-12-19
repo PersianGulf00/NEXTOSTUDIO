@@ -40,6 +40,17 @@ const TABDEAL_API_BASE_URL = (() => {
   }
   return url.origin;
 })();
+const EXIR_API_BASE_URL = (() => {
+  const testOverride = process.env.NODE_ENV === 'test' ? process.env.EXIR_API_BASE_URL : '';
+  const url = new URL(testOverride || 'https://api.exir.io');
+  const localTestHost = process.env.NODE_ENV === 'test' && ['localhost', '127.0.0.1', '::1'].includes(url.hostname);
+  if ((!localTestHost && (url.protocol !== 'https:' || url.hostname !== 'api.exir.io'))
+    || (localTestHost && !['http:', 'https:'].includes(url.protocol))
+    || url.username || url.password || url.search || url.hash || url.pathname !== '/') {
+    throw new Error('Exir API origin must be the official HTTPS host.');
+  }
+  return url.origin;
+})();
 const FRAGMENT_PRICES_API_BASE_URL = (() => {
   const testOverride = process.env.NODE_ENV === 'test' ? process.env.FRAGMENT_PRICES_API_BASE_URL : '';
   const url = new URL(testOverride || 'https://api.fragment-api.space');
@@ -56,6 +67,11 @@ const TABDEAL_PRICE_CACHE_MS = 3_000;
 const TABDEAL_REQUEST_TIMEOUT_MS = 5_000;
 const TABDEAL_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const TABDEAL_TRADE_MAX_AGE_MS = 60_000;
+const EXIR_TON_IRT_DEFAULT_SYMBOL = 'ton-irt';
+const EXIR_PRICE_CACHE_MS = 3_000;
+const EXIR_REQUEST_TIMEOUT_MS = 5_000;
+const EXIR_MAX_RESPONSE_BYTES = 256 * 1024;
+const EXIR_TRADE_MAX_AGE_MS = 60_000;
 const FRAGMENT_PRICE_CACHE_MS = 15_000;
 const FRAGMENT_PRICE_REQUEST_TIMEOUT_MS = 5_000;
 const FRAGMENT_MAX_RESPONSE_BYTES = 512 * 1024;
@@ -83,12 +99,13 @@ const DEFAULT_SETTINGS = {
   gramSellDiscountBps: 0,
   tabdealEnabled: false,
   fragmentPricingEnabled: true,
+  fragmentTonMarketSymbol: EXIR_TON_IRT_DEFAULT_SYMBOL,
   adminPassHash: null,
 };
 
 const DEFAULT_PRODUCTS = [
   { id: 'tg-premium', category: 'telegram', name: 'تلگرام پریمیوم', description: 'قیمت زندهٔ اشتراک‌های ۳، ۶ و ۱۲ ماهه؛ قیمت نهایی پیش از ثبت سفارش محاسبه می‌شود.', unit: 'ماه', priceMode: 'fragment-ton', fragmentProduct: 'premium', profitTomanPerUnit: 0, priceToman: 0, minQuantity: 3, maxQuantity: 12, quantityStep: 3, enabled: true },
-  { id: 'tg-stars', category: 'telegram', name: 'Telegram Stars', description: 'قیمت روز Stars بر اساس نرخ سرویس قیمت‌خوانی و تبدیل زندهٔ بازار؛ مقدار را برای دریافت مبلغ نهایی انتخاب کن.', unit: 'ستاره', priceMode: 'fragment-ton', fragmentProduct: 'stars', profitTomanPerUnit: 0, priceToman: 0, minQuantity: 50, maxQuantity: 100000, quantityStep: 50, enabled: true },
+  { id: 'tg-stars', category: 'telegram', name: 'Telegram Stars', description: 'قیمت روز Stars بر اساس نرخ Fragment و بازار مستقیم TON/IRT؛ مقدار را برای دریافت مبلغ نهایی انتخاب کن.', unit: 'ستاره', priceMode: 'fragment-ton', fragmentProduct: 'stars', profitTomanPerUnit: 0, priceToman: 0, minQuantity: 50, maxQuantity: 100000, quantityStep: 50, enabled: true },
   { id: 'crypto-ton', category: 'crypto', name: 'تون‌کوین (TON)', description: 'ثبت درخواست خرید TON؛ نرخ و نشانی شبکه پیش از پرداخت با شما هماهنگ می‌شود.', unit: 'TON', priceMode: 'quote', priceToman: 0, minQuantity: 1, maxQuantity: 1000000, quantityStep: 1, enabled: true },
 ];
 
@@ -280,6 +297,8 @@ function saveSessionStore() {
 saveSessionStore();
 const rateBuckets = new Map();
 const tabdealPriceCache = new Map();
+const exirPriceCache = new Map();
+const exirPriceRequests = new Map();
 const customerQuotes = new Map();
 let tabdealMarketsCache = { expiresAt: 0, markets: null };
 let fragmentPriceCache = { expiresAt: 0, prices: null };
@@ -989,9 +1008,83 @@ async function getTabdealTradePrice(product) {
   const latest = validTrades[0];
   const age = latest ? Date.now() - latest.time : Number.POSITIVE_INFINITY;
   if (!latest || age > TABDEAL_TRADE_MAX_AGE_MS || age < -30_000) throw tabdealUnavailable();
-  const result = { price: latest.price, priceScaled: latest.priceScaled, time: latest.time, fetchedAt: Date.now(), marketSymbol: symbol };
+  const result = { price: latest.price, priceScaled: latest.priceScaled, time: latest.time, fetchedAt: Date.now(), marketSymbol: symbol, source: 'Tabdeal' };
   tabdealPriceCache.set(symbol, result);
   return result;
+}
+function fragmentTonMarketSymbol() {
+  const symbol = cleanText(settings.fragmentTonMarketSymbol || EXIR_TON_IRT_DEFAULT_SYMBOL, 30).toLowerCase();
+  return /^ton[a-z0-9]*-irt$/.test(symbol) ? symbol : EXIR_TON_IRT_DEFAULT_SYMBOL;
+}
+function exirUnavailable() {
+  const error = new Error('نرخ مستقیم TON/IRT از Exir دریافت نشد.');
+  error.status = 503;
+  return error;
+}
+function exirTimestampMillis(raw) {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+    const millis = raw < 1_000_000_000_000 ? Math.round(raw * 1000) : Math.round(raw);
+    return Number.isSafeInteger(millis) ? millis : null;
+  }
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  const numeric = /^\d+(?:\.\d+)?$/.test(raw.trim()) ? Number(raw) : NaN;
+  if (Number.isFinite(numeric) && numeric > 0) {
+    const millis = numeric < 1_000_000_000_000 ? Math.round(numeric * 1000) : Math.round(numeric);
+    return Number.isSafeInteger(millis) ? millis : null;
+  }
+  const parsed = Date.parse(raw);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+async function requestExirTonIrtTrade(symbol) {
+  let response;
+  try {
+    const query = new URLSearchParams({ symbol });
+    response = await fetch(`${EXIR_API_BASE_URL}/v2/ticker?${query.toString()}`, {
+      headers: { Accept: 'application/json' },
+      redirect: 'error',
+      signal: AbortSignal.timeout(EXIR_REQUEST_TIMEOUT_MS),
+    });
+  } catch { throw exirUnavailable(); }
+  if (!response.ok) throw exirUnavailable();
+  const contentLength = Number(response.headers.get('content-length') || 0);
+  if (contentLength > EXIR_MAX_RESPONSE_BYTES) throw exirUnavailable();
+  let text;
+  try { text = await response.text(); }
+  catch { throw exirUnavailable(); }
+  if (Buffer.byteLength(text, 'utf8') > EXIR_MAX_RESPONSE_BYTES) throw exirUnavailable();
+  let data;
+  try { data = JSON.parse(text); }
+  catch { throw exirUnavailable(); }
+  const returnedSymbol = String(data?.symbol || '').trim().toLowerCase();
+  const priceScaled = parseScaledDecimal(data?.last);
+  const time = exirTimestampMillis(data?.timestamp);
+  const age = time ? Date.now() - time : Number.POSITIVE_INFINITY;
+  if (!data || typeof data !== 'object' || Array.isArray(data) || returnedSymbol !== symbol
+    || !priceScaled || priceScaled <= 0n || !time || age > EXIR_TRADE_MAX_AGE_MS || age < -30_000)
+    throw exirUnavailable();
+  return {
+    price: scaledDecimalString(priceScaled),
+    priceScaled,
+    time,
+    fetchedAt: Date.now(),
+    marketSymbol: returnedSymbol,
+    source: 'Exir',
+  };
+}
+async function getExirTonIrtTrade(refresh = false) {
+  const symbol = fragmentTonMarketSymbol();
+  const cached = exirPriceCache.get(symbol);
+  if (!refresh && cached && Date.now() - cached.fetchedAt < EXIR_PRICE_CACHE_MS && Date.now() - cached.time <= EXIR_TRADE_MAX_AGE_MS) return cached;
+  if (!refresh && exirPriceRequests.has(symbol)) return exirPriceRequests.get(symbol);
+  const request = requestExirTonIrtTrade(symbol);
+  exirPriceRequests.set(symbol, request);
+  try {
+    const trade = await request;
+    exirPriceCache.set(symbol, trade);
+    return trade;
+  } finally {
+    if (exirPriceRequests.get(symbol) === request) exirPriceRequests.delete(symbol);
+  }
 }
 async function getProductTabdealTrade(product) {
   return product.priceMode === 'telegram-ton'
@@ -1059,15 +1152,19 @@ function fragmentPriceCost(product, quantity, prices, currency) {
 async function getFragmentPriceConversion(product, quantity, prices) {
   if (fragmentPriceCost(product, quantity, prices, 'TON')) {
     try {
+      const trade = await getExirTonIrtTrade();
+      return { currency: 'TON', trade, source: 'Exir' };
+    } catch { /* Prefer the verified direct TON/IRT source; try other direct market feeds next. */ }
+    try {
       const trade = await getAvailableTabdealTrade('TON', product.tonMarketSymbol || '');
-      return { currency: 'TON', trade };
-    } catch { /* Fall back to Fragment's USDT-on-TON quote if TON/IRT is not active. */ }
+      return { currency: 'TON', trade, source: 'Tabdeal' };
+    } catch { /* Fall back to Fragment's own USDT-denominated price only if needed. */ }
   }
   if (fragmentPriceCost(product, quantity, prices, 'USDT')) {
     try {
       const trade = await getAvailableTabdealTrade('USDT');
-      return { currency: 'USDT', trade };
-    } catch { /* Do not show a stale or invented price when neither pair is usable. */ }
+      return { currency: 'USDT', trade, source: 'Tabdeal' };
+    } catch { /* Do not use a proxy rate or an old price when no direct pair is usable. */ }
   }
   throw fragmentUnavailable();
 }
@@ -1100,6 +1197,7 @@ function calculateFragmentAmounts(product, quantity, conversion, prices) {
     fragmentFetchedAt: prices.fetchedAt,
     fragmentMarketAsset: currency,
     fragmentMarketSymbol: trade.marketSymbol,
+    fragmentMarketSource: conversion.source || trade.source || 'Tabdeal',
     fragmentMarketPriceToman: trade.price,
     tonMarketSymbol: currency === 'TON' ? trade.marketSymbol : null,
     tonMarketPriceToman: currency === 'TON' ? trade.price : null,
@@ -1115,6 +1213,7 @@ async function fragmentPricingProbe(fragmentProduct, quantity, prices) {
   const amounts = calculateFragmentAmounts(product, quantity, conversion, prices);
   if (!amounts) throw fragmentUnavailable();
   return {
+    source: conversion.source || conversion.trade.source || 'Tabdeal',
     currency: conversion.currency,
     marketSymbol: conversion.trade.marketSymbol,
     marketPriceToman: conversion.trade.price,
@@ -1564,6 +1663,7 @@ const server = http.createServer(async (req, res) => {
         fragmentBasePriceTon: liveQuote?.fragmentBasePriceTon ?? null,
         fragmentMarketAsset: liveQuote?.fragmentMarketAsset ?? null,
         fragmentMarketSymbol: liveQuote?.fragmentMarketSymbol ?? null,
+        fragmentMarketSource: liveQuote?.fragmentMarketSource ?? null,
         fragmentMarketPriceToman: liveQuote?.fragmentMarketPriceToman ?? null,
         fragmentFetchedAt: liveQuote?.fragmentFetchedAt ?? null,
         profitTomanPerUnit: liveQuote?.profitTomanPerUnit ?? null,
@@ -1961,6 +2061,7 @@ const server = http.createServer(async (req, res) => {
           siteDomain: cleanText(settings.siteDomain, 100),
           tabdealEnabled: settings.tabdealEnabled === true,
           fragmentPricingEnabled: settings.fragmentPricingEnabled !== false,
+          fragmentTonMarketSymbol: fragmentTonMarketSymbol(),
           tabdealCredentialsConfigured: Boolean(tabdealCredentials.apiKey && tabdealCredentials.apiSecret),
         });
       }
@@ -1990,6 +2091,12 @@ const server = http.createServer(async (req, res) => {
           return sendJson(res, 400, { error: 'کسر نرخ پرداخت TON باید بین ۰ تا ۹۰ درصد و با دقت حداکثر دو رقم اعشار باشد.' });
         if (body.tabdealEnabled !== undefined && typeof body.tabdealEnabled !== 'boolean') return sendJson(res, 400, { error: 'وضعیت اتصال نرخ Tabdeal معتبر نیست.' });
         if (body.fragmentPricingEnabled !== undefined && typeof body.fragmentPricingEnabled !== 'boolean') return sendJson(res, 400, { error: 'وضعیت قیمت‌گذاری Fragment معتبر نیست.' });
+        if (body.fragmentTonMarketSymbol !== undefined && typeof body.fragmentTonMarketSymbol !== 'string') return sendJson(res, 400, { error: 'نماد بازار مستقیم TON/IRT معتبر نیست.' });
+        const nextFragmentTonMarketSymbol = body.fragmentTonMarketSymbol === undefined
+          ? fragmentTonMarketSymbol()
+          : cleanText(body.fragmentTonMarketSymbol, 30).toLowerCase();
+        if (!/^ton[a-z0-9]*-irt$/.test(nextFragmentTonMarketSymbol))
+          return sendJson(res, 400, { error: 'نماد بازار باید جفت مستقیم TON/IRT اکسیر باشد؛ نمونهٔ تأییدشده: ton-irt.' });
         if (body.clearTabdealCredentials !== undefined && typeof body.clearTabdealCredentials !== 'boolean') return sendJson(res, 400, { error: 'فرمان حذف API معتبر نیست.' });
         if ((body.tabdealApiKey !== undefined && typeof body.tabdealApiKey !== 'string')
           || (body.tabdealApiSecret !== undefined && typeof body.tabdealApiSecret !== 'string'))
@@ -2012,6 +2119,7 @@ const server = http.createServer(async (req, res) => {
         settings.gramSellDiscountBps = Math.round(gramSellDiscountPercent * 100);
         if (body.tabdealEnabled !== undefined) settings.tabdealEnabled = body.tabdealEnabled;
         if (body.fragmentPricingEnabled !== undefined) settings.fragmentPricingEnabled = body.fragmentPricingEnabled;
+        settings.fragmentTonMarketSymbol = nextFragmentTonMarketSymbol;
         if (body.clearTabdealCredentials) {
           tabdealCredentials = { apiKey: '', apiSecret: '' };
           saveJson(TABDEAL_CREDENTIALS_FILE, tabdealCredentials);

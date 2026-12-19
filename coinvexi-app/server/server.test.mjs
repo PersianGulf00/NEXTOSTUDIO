@@ -110,6 +110,9 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
   const btcTradePrice = '500000000000.0000000000000000';
   const gramTradePrice = '221604.0000000000000000';
   const tonTradePrice = '3500000.0000000000000000';
+  const exirTonTradePrice = '221000.0000000000000000';
+  const exirCalls = [];
+  const exirTickerOverrides = new Map();
   const marketList = [
     { symbol: 'USDTIRT', tabdealSymbol: 'USDT_IRT', status: 'TRADING', baseAsset: 'USDT', quoteAsset: 'IRT', isSpotTradingAllowed: true },
     { symbol: 'BTCIRT', tabdealSymbol: 'BTC_IRT', status: 'TRADING', baseAsset: 'BTC', quoteAsset: 'IRT', isSpotTradingAllowed: true },
@@ -147,6 +150,31 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
   tabdealMock.listen(0, '127.0.0.1');
   await once(tabdealMock, 'listening');
   const upstreamPort = tabdealMock.address().port;
+  const exirMock = createHttpServer((req, res) => {
+    const url = new URL(req.url || '/', 'http://exir.test');
+    exirCalls.push({ method: req.method, pathname: url.pathname, search: url.search, headers: req.headers });
+    res.setHeader('content-type', 'application/json');
+    const symbol = url.searchParams.get('symbol');
+    if (req.method !== 'GET' || url.pathname !== '/v2/ticker' || !symbol) {
+      res.writeHead(404);
+      res.end(JSON.stringify({ error: 'market not found' }));
+      return;
+    }
+    const override = exirTickerOverrides.get(symbol);
+    if (override === null || (!override && symbol !== 'ton-irt')) {
+      res.writeHead(404);
+      res.end(JSON.stringify({ error: 'market not found' }));
+      return;
+    }
+    res.end(JSON.stringify(override || {
+      symbol: 'ton-irt', open: 220_000, close: 221_000,
+      high: 224_000, low: 218_000, last: Number(exirTonTradePrice), volume: 719.9,
+      timestamp: new Date(Date.now() - 500).toISOString(),
+    }));
+  });
+  exirMock.listen(0, '127.0.0.1');
+  await once(exirMock, 'listening');
+  const exirPort = exirMock.address().port;
   const fragmentCalls = [];
   const fragmentMock = createHttpServer((req, res) => {
     fragmentCalls.push({ method: req.method, pathname: new URL(req.url || '/', 'http://fragment.test').pathname, headers: req.headers });
@@ -182,6 +210,7 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
       NODE_ENV: 'test',
       COINVEXI_TEST_CUSTOM_CATALOG: '1',
       TABDEAL_API_BASE_URL: `http://127.0.0.1:${upstreamPort}`,
+      EXIR_API_BASE_URL: `http://127.0.0.1:${exirPort}`,
       FRAGMENT_PRICES_API_BASE_URL: `http://127.0.0.1:${fragmentPort}`,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -240,7 +269,19 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     const initialAdminSettings = await call(base, '/api/admin/settings', { cookie: adminCookie });
     assert.equal(initialAdminSettings.data.tabdealEnabled, false, 'generic Tabdeal prices should remain opt-in');
     assert.equal(initialAdminSettings.data.fragmentPricingEnabled, true, 'read-only Fragment pricing should be enabled by default');
+    assert.equal(initialAdminSettings.data.fragmentTonMarketSymbol, 'ton-irt', 'the verified direct Exir TON/IRT pair is configurable in settings');
     assert.equal(initialAdminSettings.data.tabdealCredentialsConfigured, false);
+    const normalizedExirPair = await call(base, '/api/admin/settings', {
+      method: 'POST', cookie: adminCookie, body: { fragmentTonMarketSymbol: 'TON-IRT' },
+    });
+    assert.equal(normalizedExirPair.status, 200);
+    assert.equal((await call(base, '/api/admin/settings', { cookie: adminCookie })).data.fragmentTonMarketSymbol, 'ton-irt');
+    const persistedSettings = JSON.parse(await readFile(path.join(dataDir, 'coinvexi-settings.json'), 'utf8'));
+    assert.equal(persistedSettings.fragmentTonMarketSymbol, 'ton-irt', 'the direct EXIR market symbol must survive settings saves');
+    const invalidExirPair = await call(base, '/api/admin/settings', {
+      method: 'POST', cookie: adminCookie, body: { fragmentTonMarketSymbol: 'BTC-IRT' },
+    });
+    assert.equal(invalidExirPair.status, 400, 'a non-TON market must never be attached to Fragment TON prices');
     const fragmentTest = await call(base, '/api/admin/fragment/test-prices', { cookie: adminCookie });
     assert.equal(fragmentTest.status, 200, `${JSON.stringify(fragmentTest.data)}\\n${logs}`);
     assert.equal(fragmentTest.data.starsPerStarTon, '0.0012');
@@ -248,14 +289,64 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     assert.deepEqual(fragmentTest.data.premiumTon, { '3': '2', '6': '3.8', '12': '7' });
     assert.deepEqual(fragmentTest.data.premiumUsdt, { '3': '30', '6': '57', '12': '105' });
     assert.equal(fragmentTest.data.conversions.stars.currency, 'TON');
-    assert.equal(fragmentTest.data.conversions.stars.marketSymbol, 'TONIRT');
-    assert.equal(fragmentTest.data.conversions.stars.unitPriceToman, '4200');
-    assert.equal(fragmentTest.data.conversions.premium.totalToman, 7000000);
+    assert.equal(fragmentTest.data.conversions.stars.source, 'Exir');
+    assert.equal(fragmentTest.data.conversions.stars.marketSymbol, 'ton-irt');
+    assert.equal(fragmentTest.data.conversions.stars.unitPriceToman, '265.2');
+    assert.equal(fragmentTest.data.conversions.stars.marketPriceToman, '221000');
+    assert.equal(fragmentTest.data.conversions.premium.source, 'Exir');
+    assert.equal(fragmentTest.data.conversions.premium.totalToman, 442000);
+    assert.ok(exirCalls.length >= 1);
+    assert.equal(exirCalls[0].method, 'GET');
+    assert.equal(exirCalls[0].pathname, '/v2/ticker');
+    assert.equal(exirCalls[0].search, '?symbol=ton-irt');
+    assert.equal('authorization' in exirCalls[0].headers, false, 'public Exir ticker requests must not include user credentials');
+    assert.equal('cookie' in exirCalls[0].headers, false);
     assert.equal(fragmentCalls.length, 1);
     assert.equal(fragmentCalls[0].method, 'GET');
     assert.equal(fragmentCalls[0].pathname, '/api/v1/prices');
     assert.equal('authorization' in fragmentCalls[0].headers, false);
     assert.equal('cookie' in fragmentCalls[0].headers, false);
+
+    exirTickerOverrides.set('tonwrong-irt', {
+      symbol: 'btc-irt', last: Number(tonTradePrice), timestamp: new Date(Date.now() - 500).toISOString(),
+    });
+    const wrongSymbolSetting = await call(base, '/api/admin/settings', {
+      method: 'POST', cookie: adminCookie, body: { fragmentTonMarketSymbol: 'tonwrong-irt' },
+    });
+    assert.equal(wrongSymbolSetting.status, 200);
+    const wrongSymbolProbe = await call(base, '/api/admin/fragment/test-prices', { cookie: adminCookie });
+    assert.equal(wrongSymbolProbe.status, 200);
+    assert.equal(wrongSymbolProbe.data.conversions.stars.source, 'Tabdeal', 'a ticker for a different symbol must be rejected');
+    assert.equal(wrongSymbolProbe.data.conversions.stars.marketSymbol, 'TONIRT');
+
+    exirTickerOverrides.set('tonbad-irt', {
+      symbol: 'tonbad-irt', last: 'not-a-price', timestamp: new Date(Date.now() - 500).toISOString(),
+    });
+    const invalidResponseSetting = await call(base, '/api/admin/settings', {
+      method: 'POST', cookie: adminCookie, body: { fragmentTonMarketSymbol: 'tonbad-irt' },
+    });
+    assert.equal(invalidResponseSetting.status, 200);
+    const invalidResponseProbe = await call(base, '/api/admin/fragment/test-prices', { cookie: adminCookie });
+    assert.equal(invalidResponseProbe.status, 200);
+    assert.equal(invalidResponseProbe.data.conversions.stars.source, 'Tabdeal', 'a ticker without a valid price must be rejected');
+    assert.equal(invalidResponseProbe.data.conversions.stars.marketSymbol, 'TONIRT');
+
+    exirTickerOverrides.set('tonstale-irt', {
+      symbol: 'tonstale-irt', last: Number(tonTradePrice), timestamp: new Date(Date.now() - 120_000).toISOString(),
+    });
+    const staleResponseSetting = await call(base, '/api/admin/settings', {
+      method: 'POST', cookie: adminCookie, body: { fragmentTonMarketSymbol: 'tonstale-irt' },
+    });
+    assert.equal(staleResponseSetting.status, 200);
+    const staleResponseProbe = await call(base, '/api/admin/fragment/test-prices', { cookie: adminCookie });
+    assert.equal(staleResponseProbe.status, 200);
+    assert.equal(staleResponseProbe.data.conversions.stars.source, 'Tabdeal', 'a ticker older than the freshness window must be rejected');
+    assert.equal(staleResponseProbe.data.conversions.stars.marketSymbol, 'TONIRT');
+
+    const restoredExirSetting = await call(base, '/api/admin/settings', {
+      method: 'POST', cookie: adminCookie, body: { fragmentTonMarketSymbol: 'ton-irt' },
+    });
+    assert.equal(restoredExirSetting.status, 200);
     assert.equal('tabdealApiKey' in initialAdminSettings.data, false);
     assert.equal('tabdealApiSecret' in initialAdminSettings.data, false);
     const storedCredentials = await call(base, '/api/admin/settings', {
@@ -451,17 +542,17 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     assert.equal(roundTestPremium.status, 201);
     const roundedPremiumQuote = await call(base, `/api/quotes?${new URLSearchParams({ productId: 'rounded-premium', quantity: '3' })}`);
     assert.equal(roundedPremiumQuote.status, 200);
-    assert.equal(roundedPremiumQuote.data.totalToman, 7000000, '7,000,354 should be charged as 7,000,000');
+    assert.equal(roundedPremiumQuote.data.totalToman, 442000, '442,354 should be charged as 442,000');
     const liveRates = await call(base, '/api/prices');
     assert.equal(liveRates.status, 200);
     const fragmentStarsRate = liveRates.data.prices.find((price) => price.productId === 'tg-stars');
     assert.equal(fragmentStarsRate.available, true, `${JSON.stringify(liveRates.data)}\\n${logs}`);
-    assert.equal(fragmentStarsRate.sellUnitRateToman, '4200');
+    assert.equal(fragmentStarsRate.sellUnitRateToman, '265.2');
     assert.equal('fragmentBasePriceTon' in fragmentStarsRate, false);
     const fragmentPremiumRate = liveRates.data.prices.find((price) => price.productId === 'tg-premium');
     assert.equal(fragmentPremiumRate.available, true);
     assert.equal(fragmentPremiumRate.startingMonths, 3);
-    assert.equal(fragmentPremiumRate.startingPriceToman, 7000000);
+    assert.equal(fragmentPremiumRate.startingPriceToman, 442000);
     assert.equal('premiumTon' in fragmentPremiumRate, false);
     const liveRate = liveRates.data.prices.find((price) => price.productId === 'live-usdt');
     assert.equal(liveRate.available, true, `${JSON.stringify(liveRates.data)}\n${JSON.stringify(upstreamCalls)}\n${logs}`);
@@ -473,16 +564,16 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     assert.equal(fragmentStarsQuote.status, 200, `${JSON.stringify(fragmentStarsQuote.data)}\\n${logs}`);
     const fragmentQuoteTtlMs = Date.parse(fragmentStarsQuote.data.expiresAt) - Date.now();
     assert.ok(fragmentQuoteTtlMs > 4 * 60_000 && fragmentQuoteTtlMs <= 5 * 60_000, 'customer price quotes remain valid for five minutes');
-    assert.equal(fragmentStarsQuote.data.totalToman, 420000);
+    assert.equal(fragmentStarsQuote.data.totalToman, 26000);
     assert.equal('sellUnitRateToman' in fragmentStarsQuote.data, false);
     assert.equal('fragmentBasePriceTon' in fragmentStarsQuote.data, false);
     assert.equal('profitTomanPerUnit' in fragmentStarsQuote.data, false);
     const fragmentPremiumThree = await call(base, `/api/quotes?${new URLSearchParams({ productId: 'tg-premium', quantity: '3' })}`);
     assert.equal(fragmentPremiumThree.status, 200);
-    assert.equal(fragmentPremiumThree.data.totalToman, 7000000);
+    assert.equal(fragmentPremiumThree.data.totalToman, 442000);
     const fragmentPremiumSix = await call(base, `/api/quotes?${new URLSearchParams({ productId: 'tg-premium', quantity: '6' })}`);
     assert.equal(fragmentPremiumSix.status, 200);
-    assert.equal(fragmentPremiumSix.data.totalToman, 13300000);
+    assert.equal(fragmentPremiumSix.data.totalToman, 839000);
     assert.equal((await call(base, `/api/quotes?${new URLSearchParams({ productId: 'tg-premium', quantity: '9' })}`)).status, 400);
     assert.equal((await call(base, `/api/quotes?${new URLSearchParams({ productId: 'tg-stars', quantity: '49' })}`)).status, 400);
     const fragmentOrder = await call(base, '/api/orders', {
@@ -492,14 +583,14 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
       },
     });
     assert.equal(fragmentOrder.status, 201);
-    assert.equal(fragmentOrder.data.totalToman, 420000);
+    assert.equal(fragmentOrder.data.totalToman, 26000);
     assert.equal('fragmentBasePriceTon' in fragmentOrder.data, false);
     assert.equal('profitTomanPerUnit' in fragmentOrder.data, false);
     const fragmentTracked = await call(base, '/api/orders/track', {
       method: 'POST', body: { code: fragmentOrder.data.code, secret: fragmentOrder.data.trackSecret },
     });
     assert.equal(fragmentTracked.status, 200);
-    assert.equal(fragmentTracked.data.totalToman, 420000);
+    assert.equal(fragmentTracked.data.totalToman, 26000);
     assert.equal('fragmentBasePriceTon' in fragmentTracked.data, false);
 
     const tonMarketFixture = marketList.find((market) => market.symbol === 'TONIRT');
@@ -508,6 +599,10 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     const inactiveTonMarkets = await call(base, '/api/admin/tabdeal/markets?baseAsset=TON&refresh=1', { cookie: adminCookie });
     assert.equal(inactiveTonMarkets.status, 200);
     assert.deepEqual(inactiveTonMarkets.data.markets, []);
+    const unavailableExirPair = await call(base, '/api/admin/settings', {
+      method: 'POST', cookie: adminCookie, body: { fragmentTonMarketSymbol: 'tonprobe-irt' },
+    });
+    assert.equal(unavailableExirPair.status, 200);
     const fragmentFallbackTest = await call(base, '/api/admin/fragment/test-prices', { cookie: adminCookie });
     assert.equal(fragmentFallbackTest.status, 200, `${JSON.stringify(fragmentFallbackTest.data)}\\n${logs}`);
     assert.equal(fragmentFallbackTest.data.conversions.stars.currency, 'USDT');
@@ -531,6 +626,10 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     });
     assert.equal(fragmentFallbackOrder.status, 201);
     assert.equal(fragmentFallbackOrder.data.totalToman, 180000);
+    const restoredExirPair = await call(base, '/api/admin/settings', {
+      method: 'POST', cookie: adminCookie, body: { fragmentTonMarketSymbol: 'ton-irt' },
+    });
+    assert.equal(restoredExirPair.status, 200);
     tonMarketFixture.status = 'TRADING';
     tonMarketFixture.isSpotTradingAllowed = true;
     const restoredTonMarkets = await call(base, '/api/admin/tabdeal/markets?baseAsset=TON&refresh=1', { cookie: adminCookie });
@@ -629,10 +728,13 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     const adminFragmentOrder = liveAdminOrders.data.orders.find((order) => order.code === fragmentOrder.data.code);
     assert.equal(adminFragmentOrder.fragmentBasePriceTon, '0.12');
     assert.equal(adminFragmentOrder.fragmentProduct, 'stars');
-    assert.equal(adminFragmentOrder.tonMarketPriceToman, tonTradePrice);
+    assert.equal(adminFragmentOrder.fragmentMarketSource, 'Exir');
+    assert.equal(adminFragmentOrder.fragmentMarketSymbol, 'ton-irt');
+    assert.equal(adminFragmentOrder.tonMarketPriceToman, '221000');
     const adminFragmentFallbackOrder = liveAdminOrders.data.orders.find((order) => order.code === fragmentFallbackOrder.data.code);
     assert.equal(adminFragmentFallbackOrder.fragmentBasePriceCurrency, 'USDT');
     assert.equal(adminFragmentFallbackOrder.fragmentMarketAsset, 'USDT');
+    assert.equal(adminFragmentFallbackOrder.fragmentMarketSource, 'Tabdeal');
     assert.equal(adminFragmentFallbackOrder.fragmentMarketSymbol, 'USDTIRT');
     assert.equal(adminFragmentFallbackOrder.fragmentMarketPriceToman, currentTradePrice);
     assert.equal(adminFragmentFallbackOrder.totalToman, 180000);
@@ -721,6 +823,7 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     }
     await rm(dataDir, { recursive: true, force: true });
     await new Promise((resolve) => tabdealMock.close(() => resolve()));
+    await new Promise((resolve) => exirMock.close(() => resolve()));
     await new Promise((resolve) => fragmentMock.close(() => resolve()));
   }
 });
