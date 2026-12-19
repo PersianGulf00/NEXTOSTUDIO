@@ -169,7 +169,7 @@ const productIcon = (product) => {
   const brand = productIconBrand(product);
   if (brand === 'telegram-premium') return '<img src="/images/telegram-premium.png" alt="" loading="lazy" decoding="async">';
   if (brand === 'telegram-stars') return '<img src="/images/telegram-stars.png" alt="" loading="lazy" decoding="async">';
-  if (brand === 'ton') return '<img src="/images/toncoin.png" alt="" loading="lazy" decoding="async">';
+  if (brand === 'ton') return '<img src="/images/toncoin.png?v=2" alt="" loading="lazy" decoding="async">';
   if (brand === 'bitcoin') return '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#f7931a"/><text x="24" y="33" text-anchor="middle" font-size="28" font-weight="800" font-family="Arial,sans-serif" fill="#fff">₿</text></svg>';
   if (brand === 'ethereum') return '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#20283b" stroke="#94a6d7" stroke-width="1.5"/><path d="m24 6-11 18 11 6 11-6L24 6Z" fill="#d7e2ff"/><path d="m13 26 11 16 11-16-11 6-11-6Z" fill="#8498cf"/></svg>';
   if (brand === 'usdt') return '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#26a17b"/><path d="M12 11h24v5h-9v4.2c6.3.3 11 1.3 11 2.8s-4.7 2.5-11 2.8V38h-6V26.8c-6.3-.3-11-1.3-11-2.8s4.7-2.5 11-2.8V16h-9v-5Zm12 10.2c-6.9 0-12.5 1-12.5 2.1s5.6 2.1 12.5 2.1 12.5-1 12.5-2.1-5.6-2.1-12.5-2.1Z" fill="#fff"/></svg>';
