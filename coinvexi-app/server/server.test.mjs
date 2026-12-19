@@ -809,8 +809,12 @@ test('wallet accounts, card-to-card review, withdrawals, TON sale and order paym
     const customerCookie = registration.headers.get('set-cookie')?.split(';',1)[0];
     assert.ok(customerCookie?.startsWith('coinvexi_customer='));
     assert.equal(registration.data.balanceToman,0);
-    const weakPassword = await call(base,'/api/wallet/register',{method:'POST',body:{username:'short_name',password:'short'}});
-    assert.equal(weakPassword.status,400);
+    const tooShortPassword = await call(base,'/api/wallet/register',{method:'POST',body:{username:'short_name',password:'123'}});
+    assert.equal(tooShortPassword.status,400);
+    const simplePasswordRegistration = await call(base,'/api/wallet/register',{method:'POST',body:{username:'simple_user',password:'1234'}});
+    assert.equal(simplePasswordRegistration.status,201,'four-character wallet passwords are accepted');
+    const simplePasswordLogin = await call(base,'/api/wallet/login',{method:'POST',body:{username:'simple_user',password:'1234'}});
+    assert.equal(simplePasswordLogin.status,200,'a four-digit wallet password can be used to sign in');
 
     const topup = await call(base,'/api/wallet/topups',{method:'POST',cookie:customerCookie,body:{amountToman:500000,cardLast4:'۱۲۳۴'}});
     assert.equal(topup.status,201,JSON.stringify(topup.data));

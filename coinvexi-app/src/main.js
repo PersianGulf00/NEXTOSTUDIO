@@ -174,15 +174,15 @@ const isLivePriceMode = (mode) => ['tabdeal', 'telegram-ton', 'fragment-ton'].in
 const priceLabel = (product) => {
   if (product.priceMode === 'ton-sell') {
     const price = livePrices.get(product.id);
-    return price?.available ? `${faNum(price.sellUnitRateToman, 4)} تومان / TON` : 'نرخ TON موقتاً در دسترس نیست';
+    return price?.available ? `${faNum(price.sellUnitRateToman, 2)} تومان / TON` : 'فعلاً ناموجود';
   }
   if (isLivePriceMode(product.priceMode)) {
     const price = livePrices.get(product.id);
-    if (!price?.available) return 'قیمت زنده موقتاً در دسترس نیست';
+    if (!price?.available) return 'فعلاً ناموجود';
     if (product.priceMode === 'fragment-ton' && product.fragmentProduct === 'premium') {
-      return `از ${faNum(price.startingPriceToman)} تومان / ${faNum(price.startingMonths || 3)} ماه`;
+      return `از ${faNum(price.startingPriceToman)} تومان`;
     }
-    return `${faNum(price.sellUnitRateToman, 6)} تومان / ${esc(product.unit || 'واحد')}`;
+    return `${faNum(price.sellUnitRateToman, 2)} تومان / ${esc(product.unit || 'واحد')}`;
   }
   if (product.priceMode === 'fixed' && Number(product.priceToman) > 0) return `${faNum(product.priceToman)} تومان / ${esc(product.unit || 'واحد')}`;
   return 'قیمت پس از استعلام';
@@ -210,7 +210,7 @@ function renderProducts() {
       <div class="product-top"><span class="product-icon product-icon--${productIconBrand(product)}" aria-hidden="true">${productIcon(product)}</span><span class="product-tag">${categoryLabel(product.category)}</span></div>
       <h3>${esc(product.name)}</h3>
       <p class="product-description">${esc(product.description)}</p>
-      <div class="product-foot"><div><span class="product-price-label">${product.priceMode === 'ton-sell' ? 'نرخ پرداختی به فروشنده' : product.priceMode === 'tabdeal' ? 'نرخ فروش لحظه‌ای' : ['telegram-ton', 'fragment-ton'].includes(product.priceMode) ? 'قیمت نهایی' : product.priceMode === 'fixed' ? 'قیمت فروش' : 'نرخ نهایی'}</span><strong class="product-price">${priceLabel(product)}</strong></div><span class="product-unit">${product.priceMode === 'ton-sell' ? 'نرخ قفل‌شده هنگام ثبت درخواست؛ دریافت روی شبکه TON' : product.priceMode === 'tabdeal' ? 'هزینه شبکه در پیش‌فاکتور جداگانه محاسبه می‌شود' : product.priceMode === 'fragment-ton' && product.fragmentProduct === 'premium' ? 'بسته‌های ۳، ۶ و ۱۲ ماهه؛ نرخ لحظه‌ای' : ['telegram-ton', 'fragment-ton'].includes(product.priceMode) ? `مبلغ نهایی به‌ازای هر ${esc(product.unit || 'واحد')}` : product.priceMode === 'fixed' ? `به‌ازای هر ${esc(product.unit || 'واحد')}` : 'تأیید پیش از پرداخت'}</span></div>
+      <div class="product-foot"><strong class="product-price">${priceLabel(product)}</strong></div>
       <button class="btn ${product.category === 'crypto' ? 'btn-ghost' : 'btn-primary'} product-action" type="button" data-order-product="${esc(product.id)}"><span class="btn-label">${product.priceMode === 'ton-sell' ? 'فروش TON به COINVEXI' : product.priceMode === 'tabdeal' ? 'دریافت پیش‌فاکتور' : ['telegram-ton', 'fragment-ton'].includes(product.priceMode) ? 'دریافت قیمت نهایی' : 'ثبت درخواست'}</span><span class="btn-arrow" aria-hidden="true">↙</span></button>
     </article>`).join('');
 }

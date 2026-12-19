@@ -1146,7 +1146,7 @@ const server = http.createServer(async (req, res) => {
       const username = normalizeWalletUsername(body.username);
       const password = String(body.password || '');
       if (!username) return sendJson(res, 400, { error: 'نام کاربری باید ۴ تا ۳۲ حرف انگلیسی، عدد، نقطه، زیرخط یا خط تیره باشد.' });
-      if (password.length < 12 || password.length > 128) return sendJson(res, 400, { error: 'رمز عبور باید بین ۱۲ تا ۱۲۸ نویسه باشد.' });
+      if (password.length < 4 || password.length > 128) return sendJson(res, 400, { error: 'رمز عبور باید بین ۴ تا ۱۲۸ نویسه باشد.' });
       if (walletStore.customers.some((customer) => customer.usernameNormalized === username.normalized)) return sendJson(res, 409, { error: 'این نام کاربری قبلاً ثبت شده است.' });
       const customer = {
         id: newWalletRequestId('CU'), usernameNormalized: username.normalized, displayUsername: username.display,
@@ -1161,8 +1161,12 @@ const server = http.createServer(async (req, res) => {
       if (rateLimited(`wallet-login:${clientIp(req)}`, 10, 15 * 60 * 1000)) return sendJson(res, 429, { error: 'تلاش‌های ورود زیاد است؛ کمی بعد دوباره تلاش کن.' });
       const body = await readBody(req);
       const username = normalizeWalletUsername(body.username);
+      const password = String(body.password || '');
+      if (password.length > 128) return sendJson(res, 400, { error: 'رمز عبور نمی‌تواند بیش از ۱۲۸ نویسه باشد.' });
+      if (username && rateLimited(`wallet-login-account:${username.normalized}`, 5, 15 * 60 * 1000))
+        return sendJson(res, 429, { error: 'تلاش برای این حساب زیاد بوده است؛ ۱۵ دقیقه دیگر دوباره تلاش کن.' });
       const customer = username ? walletStore.customers.find((item) => item.usernameNormalized === username.normalized) : null;
-      if (!customer || !verifyPassword(String(body.password || ''), customer.passwordHash)) return sendJson(res, 401, { error: 'نام کاربری یا رمز عبور نادرست است.' });
+      if (!customer || !verifyPassword(password, customer.passwordHash)) return sendJson(res, 401, { error: 'نام کاربری یا رمز عبور نادرست است.' });
       newWalletSession(req, res, customer);
       return sendJson(res, 200, customerWalletSummary(customer));
     }
