@@ -40,6 +40,7 @@ HEADER = r'''#!/usr/bin/env bash
 # ════════════════════════════════════════════════════════════════════
 #  COINVEXI — self-contained one-command installer
 #  Includes the storefront, order API, admin panel, Nginx config and assets.
+#  Auto-tunes low-memory VPSs (swap/Node heap) and limits the HTTPS wait.
 #
 #  Usage:
 #    sudo bash coinvexi-setup.sh

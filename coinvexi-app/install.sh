@@ -31,10 +31,63 @@ fi
 
 pkg_install() {
   case "$PKG" in
-    apt) apt-get update -qq && env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$@" ;;
+    apt)
+      apt-get update -o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20
+      env DEBIAN_FRONTEND=noninteractive apt-get install -y -o Dpkg::Use-Pty=0 -o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 "$@"
+      ;;
     dnf) dnf install -y -q "$@" ;;
     yum) yum install -y -q "$@" ;;
   esac
+}
+
+LOW_MEMORY=0
+NODE_OPTIONS_VALUE=""
+configure_low_memory() {
+  local memory_kb active_swap_kb available_kb swap_path=/swapfile
+  memory_kb="$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo)"
+  if [[ ! "$memory_kb" =~ ^[0-9]+$ ]] || (( memory_kb > 1572864 )); then return 0; fi
+
+  LOW_MEMORY=1
+  NODE_OPTIONS_VALUE="--max-old-space-size=384"
+  export NODE_OPTIONS="$NODE_OPTIONS_VALUE"
+  warn "حافظهٔ کم شناسایی شد؛ heap سرویس Node روی 384MB محدود و نصب کم‌مصرف می‌شود."
+
+  active_swap_kb="$(awk 'NR > 1 { total += $3 } END { print total + 0 }' /proc/swaps 2>/dev/null || echo 0)"
+  if [[ "$active_swap_kb" =~ ^[0-9]+$ ]] && (( active_swap_kb >= 524288 )); then
+    ok "Swap فعال به‌اندازهٔ کافی وجود دارد؛ فایل Swap تازه ساخته نمی‌شود."
+    return 0
+  fi
+  if [[ -e "$swap_path" ]]; then
+    warn "فایل ${swap_path} از قبل وجود دارد اما Swap کافی فعال نیست؛ برای جلوگیری از دست‌کاری فایل موجود، آن را تغییر نمی‌دهم."
+    return 0
+  fi
+
+  available_kb="$(df -Pk / | awk 'NR == 2 { print $4 }')"
+  if [[ ! "$available_kb" =~ ^[0-9]+$ ]] || (( available_kb < 1310720 )); then
+    warn "فضای خالی کافی برای Swap یک‌گیگابایتی نیست؛ نصب ادامه می‌یابد، اما Swap خودکار ساخته نشد."
+    return 0
+  fi
+
+  log "در حال آماده‌سازی حداکثر 1GB فایل Swap برای سرور کم‌حافظه…"
+  if ! fallocate -l 1G "$swap_path" 2>/dev/null; then
+    rm -f "$swap_path"
+    if ! dd if=/dev/zero of="$swap_path" bs=1M count=1024 conv=fsync status=none; then
+      rm -f "$swap_path"
+      warn "ساخت فایل Swap ناموفق بود؛ نصب با حافظهٔ فعلی ادامه می‌یابد."
+      return 0
+    fi
+  fi
+  chmod 600 "$swap_path"
+  if mkswap "$swap_path" >/dev/null && swapon "$swap_path"; then
+    grep -qE '^[[:space:]]*/swapfile[[:space:]]' /etc/fstab || printf '/swapfile none swap sw 0 0\n' >> /etc/fstab
+    printf 'vm.swappiness=10\n' > /etc/sysctl.d/99-coinvexi-low-memory.conf
+    sysctl -w vm.swappiness=10 >/dev/null 2>&1 || true
+    ok "Swap یک‌گیگابایتی فعال شد و پس از راه‌اندازی مجدد حفظ می‌شود."
+  else
+    swapoff "$swap_path" >/dev/null 2>&1 || true
+    rm -f "$swap_path"
+    warn "هسته یا فایل‌سیستم این VPS اجازهٔ Swap نداد؛ نصب ادامه می‌یابد و heap سرویس همچنان محدود است."
+  fi
 }
 
 usage() {
@@ -55,6 +108,8 @@ while [[ $# -gt 0 ]]; do
     *) die "گزینه ناشناخته: $1" ;;
   esac
 done
+
+configure_low_memory
 
 ENV_FILE="$SCRIPT_DIR/server/coinvexi.env"
 ENV_EXAMPLE="$SCRIPT_DIR/server/.env.example"
@@ -157,13 +212,18 @@ NODE_BIN="$(command -v node)"
 TMPUNIT="$(mktemp)"
 sed -e "s#__APPDIR__#${SCRIPT_DIR}#g" -e "s#__NODE__#${NODE_BIN}#g" \
     -e "s#__SERVICE_USER__#${SERVICE_USER}#g" -e "s#__SERVICE_GROUP__#${SERVICE_GROUP}#g" \
+    -e "s#__NODE_OPTIONS__#${NODE_OPTIONS_VALUE}#g" \
     deploy/coinvexi-api.service > "$TMPUNIT"
 install -m 644 "$TMPUNIT" "/etc/systemd/system/${SERVICE_NAME}.service"
 rm -f "$TMPUNIT"
 systemctl daemon-reload
 systemctl enable "$SERVICE_NAME" >/dev/null 2>&1 || true
-systemctl restart "$SERVICE_NAME"
-ok "سرویس خصوصی COINVEXI روی 127.0.0.1:${API_PORT} اجرا شد."
+systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
+if systemctl is-active --quiet "$SERVICE_NAME"; then
+  warn "سرویس قبلی هنوز فعال است؛ اگر گواهی کند شد، وضعیت حافظه را بررسی کن."
+else
+  ok "سرویس تا پایان نصب HTTPS برای کاهش فشار حافظه متوقف می‌ماند."
+fi
 
 # Reuse the known legacy AETHER site file only when it is the existing VortexNet vhost for this domain.
 NGINX_SITE_NAME="$APP_NAME"
@@ -202,31 +262,53 @@ if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>
   firewall-cmd --reload >/dev/null 2>&1 || true
 fi
 
+run_certbot() {
+  if command -v timeout >/dev/null 2>&1; then
+    timeout --signal=TERM --kill-after=15 180 "$@"
+  else
+    "$@"
+  fi
+}
+
 SCHEME="http"
 if [[ "$DOMAIN" != "_" && -n "$SSL_EMAIL" ]]; then
   log "در حال درخواست گواهی HTTPS برای ${DOMAIN}…"
-  CERT_READY=1
-  if [[ "$PKG" == "apt" ]]; then pkg_install certbot python3-certbot-nginx || CERT_READY=0;
-  else pkg_install certbot python3-certbot-nginx || pkg_install certbot || CERT_READY=0; fi
+  CERT_READY=0
+  if command -v certbot >/dev/null 2>&1 && certbot plugins 2>/dev/null | grep -qi nginx; then
+    CERT_READY=1
+    ok "Certbot و افزونهٔ Nginx از قبل نصب‌اند؛ نصب بسته‌ها رد می‌شود."
+  elif [[ "$PKG" == "apt" ]]; then
+    pkg_install certbot python3-certbot-nginx && CERT_READY=1 || CERT_READY=0
+  elif pkg_install certbot python3-certbot-nginx; then
+    CERT_READY=1
+  elif pkg_install certbot; then
+    CERT_READY=1
+  fi
   CERT_OK=0
   if [[ "$CERT_READY" == "1" ]]; then
     if [[ "$SSL_EMAIL" == "none" ]]; then
-      certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos --register-unsafely-without-email --redirect && CERT_OK=1 || true
+      run_certbot certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos --register-unsafely-without-email --redirect && CERT_OK=1 || true
     else
-      certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos -m "$SSL_EMAIL" --redirect && CERT_OK=1 || true
+      run_certbot certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos -m "$SSL_EMAIL" --redirect && CERT_OK=1 || true
     fi
   fi
   if [[ "$CERT_OK" == "1" ]]; then
     SCHEME="https"; ok "HTTPS فعال شد: https://${DOMAIN}"
   else
-    warn "گواهی هنوز صادر نشد؛ مطمئن شو DNS دامنه به این سرور اشاره می‌کند و پورت‌های 80/443 باز هستند."
+    warn "گواهی صادر نشد یا بیش از 180 ثانیه طول کشید؛ نصب ادامه می‌یابد. DNS و دسترسی اینترنتی پورت 80 را بررسی کن."
   fi
 elif [[ "$DOMAIN" != "_" && -d "/etc/letsencrypt/live/${DOMAIN}" ]]; then
   SCHEME="https"
 fi
 
-sleep 1
-if curl -fsS --max-time 4 "http://127.0.0.1:${API_PORT}/healthz" >/dev/null 2>&1; then ok "بررسی سلامت API موفق بود";
+systemctl restart "$SERVICE_NAME"
+ok "سرویس خصوصی COINVEXI روی 127.0.0.1:${API_PORT} اجرا شد."
+API_HEALTH_OK=0
+for ((attempt = 0; attempt < 10; attempt += 1)); do
+  if curl -fsS --max-time 3 "http://127.0.0.1:${API_PORT}/healthz" >/dev/null 2>&1; then API_HEALTH_OK=1; break; fi
+  sleep 1
+done
+if [[ "$API_HEALTH_OK" == "1" ]]; then ok "بررسی سلامت API موفق بود";
 else warn "API پاسخ نداد؛ وضعیت را با systemctl status ${SERVICE_NAME} بررسی کن."; fi
 
 if [[ ! -f "$SCRIPT_DIR/server/coinvexi-data/coinvexi-settings.json" ]] || grep -q '"adminPassHash": null' "$SCRIPT_DIR/server/coinvexi-data/coinvexi-settings.json"; then

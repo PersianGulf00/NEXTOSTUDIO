@@ -11,6 +11,7 @@ Group=__SERVICE_GROUP__
 WorkingDirectory=__APPDIR__/server
 EnvironmentFile=__APPDIR__/server/coinvexi.env
 Environment=DATA_DIR=__APPDIR__/server/coinvexi-data
+Environment=NODE_OPTIONS=__NODE_OPTIONS__
 ExecStart=__NODE__ server.mjs
 Restart=on-failure
 RestartSec=3
