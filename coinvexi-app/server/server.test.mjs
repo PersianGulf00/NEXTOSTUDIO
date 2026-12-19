@@ -48,11 +48,13 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
   const port = await freePort();
   const upstreamCalls = [];
   let latestTradeTime = Date.now() - 500;
-  let currentTradePrice = '100000';
-  const btcTradePrice = '500000000000';
+  let currentTradePrice = '100000.0000000000000000';
+  const btcTradePrice = '500000000000.0000000000000000';
+  const gramTradePrice = '221604.0000000000000000';
   const marketList = [
     { symbol: 'USDTIRT', tabdealSymbol: 'USDT_IRT', status: 'TRADING', baseAsset: 'USDT', quoteAsset: 'IRT', isSpotTradingAllowed: true },
     { symbol: 'BTCIRT', tabdealSymbol: 'BTC_IRT', status: 'TRADING', baseAsset: 'BTC', quoteAsset: 'IRT', isSpotTradingAllowed: true },
+    { symbol: 'GRAMIRT', tabdealSymbol: 'GRAM_IRT', status: 'TRADING', baseAsset: 'GRAM', quoteAsset: 'IRT', isSpotTradingAllowed: true },
     { symbol: 'USDTUSDC', tabdealSymbol: 'USDT_USDC', status: 'TRADING', baseAsset: 'USDT', quoteAsset: 'USDC', isSpotTradingAllowed: true },
     { symbol: 'OLDIRT', tabdealSymbol: 'OLD_IRT', status: 'BREAK', baseAsset: 'OLD', quoteAsset: 'IRT', isSpotTradingAllowed: false },
   ];
@@ -66,14 +68,16 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     }
     if (req.method === 'GET' && url.pathname === '/r/api/v1/trades') {
       const symbol = url.searchParams.get('symbol');
-      if (!['USDTIRT', 'BTCIRT'].includes(symbol)) {
+      if (!['USDTIRT', 'BTCIRT', 'GRAMIRT'].includes(symbol)) {
         res.writeHead(400);
         res.end(JSON.stringify({ code: 1206, msg: 'market not found' }));
         return;
       }
+      const tradePrice = symbol === 'BTCIRT' ? btcTradePrice : symbol === 'GRAMIRT' ? gramTradePrice : currentTradePrice;
+      const previousTradePrice = symbol === 'GRAMIRT' ? '221000.0000000000000000' : '99000.00000000';
       res.end(JSON.stringify([
-        { id: 18, price: symbol === 'BTCIRT' ? btcTradePrice : currentTradePrice, qty: '1.00000000', time: latestTradeTime, isBuyerMaker: false },
-        { id: 17, price: '99000.00000000', qty: '1.00000000', time: latestTradeTime - 500, isBuyerMaker: true },
+        { id: 18, price: tradePrice, qty: '1.00000000', time: latestTradeTime, isBuyerMaker: false },
+        { id: 17, price: previousTradePrice, qty: '1.00000000', time: latestTradeTime - 500, isBuyerMaker: true },
       ]));
       return;
     }
@@ -216,15 +220,23 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
 
     const allMarketsResponse = await call(base, '/api/admin/tabdeal/markets', { cookie: adminCookie });
     assert.equal(allMarketsResponse.status, 200);
-    assert.deepEqual(allMarketsResponse.data.markets.map((market) => market.baseAsset), ['USDT', 'BTC']);
+    assert.deepEqual(allMarketsResponse.data.markets.map((market) => market.baseAsset), ['USDT', 'BTC', 'GRAM']);
     const marketsResponse = await call(base, '/api/admin/tabdeal/markets?baseAsset=USDT', { cookie: adminCookie });
     assert.equal(marketsResponse.status, 200);
     assert.deepEqual(marketsResponse.data.markets.map((market) => market.symbol), ['USDTIRT']);
     assert.equal(marketsResponse.data.markets[0].tabdealSymbol, 'USDT_IRT');
+    const gramMarkets = await call(base, '/api/admin/tabdeal/markets?baseAsset=GRAM', { cookie: adminCookie });
+    assert.equal(gramMarkets.status, 200);
+    assert.deepEqual(gramMarkets.data.markets.map((market) => market.symbol), ['GRAMIRT']);
+    assert.equal(gramMarkets.data.markets[0].tabdealSymbol, 'GRAM_IRT');
     const liveMarketTest = await call(base, `/api/admin/tabdeal/test-rate?${new URLSearchParams({ baseAsset: 'USDT', symbol: 'USDTIRT' })}`, { cookie: adminCookie });
     assert.equal(liveMarketTest.status, 200);
     assert.equal(liveMarketTest.data.priceToman, currentTradePrice);
     assert.equal(liveMarketTest.data.baseAsset, 'USDT');
+    const gramMarketTest = await call(base, `/api/admin/tabdeal/test-rate?${new URLSearchParams({ baseAsset: 'GRAM', symbol: 'GRAMIRT' })}`, { cookie: adminCookie });
+    assert.equal(gramMarketTest.status, 200, 'Tabdeal prices padded with 16 decimal zeroes must parse for GRAMIRT');
+    assert.equal(gramMarketTest.data.marketSymbol, 'GRAMIRT');
+    assert.equal(gramMarketTest.data.priceToman, gramTradePrice);
     const mismatchedMarketTest = await call(base, `/api/admin/tabdeal/test-rate?${new URLSearchParams({ baseAsset: 'BTC', symbol: 'USDTIRT' })}`, { cookie: adminCookie });
     assert.equal(mismatchedMarketTest.status, 400, 'the diagnostic must reject a mismatched asset and pair');
     const badQuoteMarket = await call(base, '/api/admin/products', {
@@ -249,6 +261,17 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
       },
     });
     assert.equal(liveProduct.status, 201);
+    const liveGramProduct = await call(base, '/api/admin/products', {
+      method: 'POST', cookie: adminCookie,
+      body: {
+        id: 'live-gram', category: 'crypto', name: 'گرام با نرخ زنده', description: 'قیمت زنده بازار GRAM/IRT', unit: 'GRAM',
+        priceMode: 'tabdeal', marketSymbol: 'GRAMIRT', markupPercent: 2.5,
+        networks: [{ id: 'net-gram', name: 'GramNet', feeToman: 700 }],
+        minQuantity: 1, maxQuantity: 1000, quantityStep: 1, enabled: true,
+      },
+    });
+    assert.equal(liveGramProduct.status, 201);
+    assert.equal(liveGramProduct.data.product.marketSymbol, 'GRAMIRT', 'the product should keep Tabdeal’s canonical GRAMIRT symbol');
     const tinyBtcProduct = await call(base, '/api/admin/products', {
       method: 'POST', cookie: adminCookie,
       body: {
@@ -277,6 +300,15 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     assert.equal('basePrice' in liveRate, false);
     assert.equal('baseUnitPriceToman' in liveRate, false);
     assert.equal('marketSymbol' in liveRate, false);
+    const liveGramRate = liveRates.data.prices.find((price) => price.productId === 'live-gram');
+    assert.equal(liveGramRate.available, true, `${JSON.stringify(liveRates.data)}\n${logs}`);
+    assert.equal(liveGramRate.sellUnitRateToman, '227144.1');
+    const gramQuote = await call(base, `/api/quotes?${new URLSearchParams({ productId: 'live-gram', quantity: '1', networkId: 'net-gram' })}`);
+    assert.equal(gramQuote.status, 200, `${JSON.stringify(gramQuote.data)}\n${logs}`);
+    assert.equal(gramQuote.data.sellUnitRateToman, '227144.1');
+    assert.equal(gramQuote.data.subtotalToman, 227144);
+    assert.equal(gramQuote.data.networkFeeToman, 700);
+    assert.equal(gramQuote.data.totalToman, 227844);
     const tinyBtcQuote = await call(base, `/api/quotes?${new URLSearchParams({ productId: 'tiny-btc', quantity: '1e-8', networkId: 'net-btc' })}`);
     assert.equal(tinyBtcQuote.status, 200);
     assert.equal(tinyBtcQuote.data.sellUnitRateToman, '512500000000');
@@ -312,7 +344,7 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     assert.equal(alteredReplay.status, 409, 'a quote token must not be reused for a different request');
     const liveAdminOrders = await call(base, '/api/admin/orders', { cookie: adminCookie });
     const adminLiveOrder = liveAdminOrders.data.orders.find((order) => order.code === liveOrder.data.code);
-    assert.equal(adminLiveOrder.baseUnitPriceToman, '100000', 'only the authenticated admin view may see the upstream base rate');
+    assert.equal(adminLiveOrder.baseUnitPriceToman, currentTradePrice, 'only the authenticated admin view may see the upstream base rate');
     assert.equal(adminLiveOrder.networkName, 'TRC20');
     const liveTrackedOrder = await call(base, '/api/orders/track', {
       method: 'POST', body: { code: liveOrder.data.code, secret: liveOrder.data.trackSecret },

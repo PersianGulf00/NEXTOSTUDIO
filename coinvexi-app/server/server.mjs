@@ -377,6 +377,8 @@ function parseScaledDecimal(raw) {
     if (!Number.isFinite(raw)) return null;
     value = raw.toFixed(DECIMAL_SCALE_DIGITS).replace(/0+$/, '').replace(/\.$/, '');
   }
+  // Tabdeal may pad prices with insignificant trailing fractional zeroes beyond our 12-digit scale.
+  value = value.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
   if (!/^\d{1,24}(?:\.\d{1,12})?$/.test(value)) return null;
   const [whole, fraction = ''] = value.split('.');
   try { return BigInt(whole) * DECIMAL_SCALE + BigInt(fraction.padEnd(DECIMAL_SCALE_DIGITS, '0')); }
