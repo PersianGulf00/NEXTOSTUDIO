@@ -491,7 +491,7 @@ function updateQuotePreview(quote) {
   if (['telegram-ton', 'fragment-ton'].includes(selectedProduct?.priceMode)) {
     preview.innerHTML = `
       <div class="quote-line quote-total"><span>مبلغ نهایی ${formatQuantity(quote.quantity)} ${esc(quote.unit)}:</span><b>${faNum(quote.totalToman)} تومان</b></div>
-      <small class="quote-note">آخرین به‌روزرسانی نرخ: ${esc(updated)} · پیش‌فاکتور حدود یک دقیقه اعتبار دارد.</small>`;
+      <small class="quote-note">آخرین به‌روزرسانی نرخ: ${esc(updated)} · این پیش‌فاکتور ۵ دقیقه اعتبار دارد.</small>`;
     preview.hidden = false;
     return;
   }
@@ -500,7 +500,7 @@ function updateQuotePreview(quote) {
     <div class="quote-line"><span>مبلغ ${formatQuantity(quote.quantity)} ${esc(quote.unit)}:</span><b>${faNum(quote.subtotalToman)} تومان</b></div>
     <div class="quote-line"><span>هزینه شبکه ${esc(quote.networkName)}:</span><b>${faNum(quote.networkFeeToman)} تومان</b></div>
     <div class="quote-line quote-total"><span>جمع کل:</span><b>${faNum(quote.totalToman)} تومان</b></div>
-    <small class="quote-note">محاسبه: مقدار × نرخ فروش + هزینه شبکه · آخرین معامله: ${esc(updated)} · اعتبار پیش‌فاکتور حدود یک دقیقه است.</small>`;
+    <small class="quote-note">محاسبه: مقدار × نرخ فروش + هزینه شبکه · آخرین معامله: ${esc(updated)} · اعتبار این پیش‌فاکتور ۵ دقیقه است.</small>`;
   preview.hidden = false;
 }
 async function refreshLiveQuote() {
@@ -908,7 +908,7 @@ async function loadStore() {
       const username = String(config.supportTelegram).replace(/^@/, '');
       if (/^[A-Za-z0-9_]{5,32}$/.test(username)) {
         const link = $('#support-link');
-        link.href = `https://t.me/${username}`;
+        link.href = `https://t.me/${username}?text=${encodeURIComponent('سلام، دربارهٔ تلگرام پریمیوم، Stars یا TON پرسشی دارم.')}`;
         link.hidden = false;
         $('#support-placeholder').hidden = true;
       }

@@ -59,10 +59,18 @@ const TABDEAL_TRADE_MAX_AGE_MS = 60_000;
 const FRAGMENT_PRICE_CACHE_MS = 15_000;
 const FRAGMENT_PRICE_REQUEST_TIMEOUT_MS = 5_000;
 const FRAGMENT_MAX_RESPONSE_BYTES = 512 * 1024;
-const CUSTOMER_QUOTE_TTL_MS = 60_000;
+const CUSTOMER_QUOTE_TTL_MS = 5 * 60_000;
 const MAX_CUSTOMER_QUOTES = 5_000;
 const DECIMAL_SCALE_DIGITS = 12;
 const DECIMAL_SCALE = 10n ** BigInt(DECIMAL_SCALE_DIGITS);
+const CATALOG_PRODUCT_RULES = Object.freeze({
+  'tg-premium': Object.freeze({ category: 'telegram', priceMode: 'fragment-ton', fragmentProduct: 'premium' }),
+  'tg-stars': Object.freeze({ category: 'telegram', priceMode: 'fragment-ton', fragmentProduct: 'stars' }),
+  'crypto-ton': Object.freeze({ category: 'crypto', priceMode: 'quote', unit: 'TON' }),
+});
+const CATALOG_PRODUCT_IDS = new Set(Object.keys(CATALOG_PRODUCT_RULES));
+const ALLOW_TEST_CATALOG_PRODUCTS = process.env.NODE_ENV === 'test' && process.env.COINVEXI_TEST_CUSTOM_CATALOG === '1';
+const TON_WALLET_SALE_LIMITS = Object.freeze({ minQuantity: 0.01, maxQuantity: 100_000, quantityStep: 0.01 });
 
 const DEFAULT_SETTINGS = {
   brand: 'COINVEXI',
@@ -81,12 +89,7 @@ const DEFAULT_SETTINGS = {
 const DEFAULT_PRODUCTS = [
   { id: 'tg-premium', category: 'telegram', name: 'تلگرام پریمیوم', description: 'قیمت زندهٔ اشتراک‌های ۳، ۶ و ۱۲ ماهه؛ قیمت نهایی پیش از ثبت سفارش محاسبه می‌شود.', unit: 'ماه', priceMode: 'fragment-ton', fragmentProduct: 'premium', profitTomanPerUnit: 0, priceToman: 0, minQuantity: 3, maxQuantity: 12, quantityStep: 3, enabled: true },
   { id: 'tg-stars', category: 'telegram', name: 'Telegram Stars', description: 'قیمت روز Stars بر اساس نرخ سرویس قیمت‌خوانی و تبدیل زندهٔ بازار؛ مقدار را برای دریافت مبلغ نهایی انتخاب کن.', unit: 'ستاره', priceMode: 'fragment-ton', fragmentProduct: 'stars', profitTomanPerUnit: 0, priceToman: 0, minQuantity: 50, maxQuantity: 100000, quantityStep: 50, enabled: true },
-  { id: 'tg-channel', category: 'telegram', name: 'خدمات کانال تلگرام', description: 'درخواست تبلیغات یا خدمات مدیریت کانال؛ جزئیات اجرایی پس از بررسی هماهنگ می‌شود.', unit: 'سفارش', priceMode: 'quote', priceToman: 0, minQuantity: 1, maxQuantity: 1, quantityStep: 1, enabled: true },
-  { id: 'crypto-usdt', category: 'crypto', name: 'تتر (USDT)', description: 'ثبت درخواست خرید تتر؛ شبکه، موجودی و نرخ نهایی باید پیش از پرداخت تأیید شوند.', unit: 'USDT', priceMode: 'quote', priceToman: 0, minQuantity: 1, maxQuantity: 1000000, quantityStep: 1, enabled: true },
-  { id: 'crypto-btc', category: 'crypto', name: 'بیت‌کوین (BTC)', description: 'ثبت درخواست خرید بیت‌کوین؛ مقدار، نرخ بازار و کارمزد پس از بررسی اعلام می‌شود.', unit: 'BTC', priceMode: 'quote', priceToman: 0, minQuantity: 0.0001, maxQuantity: 1000, quantityStep: 0.0001, enabled: true },
-  { id: 'crypto-eth', category: 'crypto', name: 'اتریوم (ETH)', description: 'ثبت درخواست خرید اتریوم؛ شبکه و مبلغ نهایی فقط پس از تأیید پشتیبانی معتبر است.', unit: 'ETH', priceMode: 'quote', priceToman: 0, minQuantity: 0.001, maxQuantity: 100000, quantityStep: 0.001, enabled: true },
   { id: 'crypto-ton', category: 'crypto', name: 'تون‌کوین (TON)', description: 'ثبت درخواست خرید TON؛ نرخ و نشانی شبکه پیش از پرداخت با شما هماهنگ می‌شود.', unit: 'TON', priceMode: 'quote', priceToman: 0, minQuantity: 1, maxQuantity: 1000000, quantityStep: 1, enabled: true },
-  { id: 'crypto-gram-sell', category: 'crypto', name: 'فروش گرام (تون سابق)', description: 'فروش TON بومی در شبکه TON؛ نرخ تومان در زمان درخواست قفل می‌شود و پس از تأیید دریافت به کیف پول داخلی افزوده خواهد شد.', unit: 'TON', priceMode: 'ton-sell', priceToman: 0, minQuantity: 0.01, maxQuantity: 100000, quantityStep: 0.01, enabled: true },
 ];
 
 fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
@@ -152,15 +155,34 @@ if (!Array.isArray(orders)) orders = [];
 if (!walletStore || typeof walletStore !== 'object' || Array.isArray(walletStore)) walletStore = { customers: [], ledger: [], topups: [], withdrawals: [], tonSales: [] };
 for (const key of ['customers', 'ledger', 'topups', 'withdrawals', 'tonSales']) if (!Array.isArray(walletStore[key])) walletStore[key] = [];
 let migratedProducts = false;
+const retainedProductIds = new Set();
+products = products.filter((product) => {
+  if (!product || typeof product !== 'object' || Array.isArray(product)
+    || !CATALOG_PRODUCT_IDS.has(product.id) || retainedProductIds.has(product.id)) {
+    migratedProducts = true;
+    return false;
+  }
+  retainedProductIds.add(product.id);
+  return true;
+});
+for (const product of DEFAULT_PRODUCTS) {
+  if (retainedProductIds.has(product.id)) continue;
+  products.push(structuredClone(product));
+  retainedProductIds.add(product.id);
+  migratedProducts = true;
+}
+if (migratedProducts) {
+  const tonProduct = products.find((product) => product.id === 'crypto-ton');
+  if (tonProduct && tonProduct.enabled !== true) tonProduct.enabled = true;
+}
 products = products.map((product) => {
   if (product?.priceMode === 'fragment-ton' && product.tonMarketSymbol) {
     product = { ...product, tonMarketSymbol: '' };
     migratedProducts = true;
   }
-  if (product?.priceMode !== 'quote') return product;
-  if (product.id === 'tg-stars') {
+  if (product?.priceMode === 'quote' && product.id === 'tg-stars') {
     migratedProducts = true;
-    return {
+    product = {
       ...product, priceMode: 'fragment-ton', fragmentProduct: 'stars', tonMarketSymbol: '',
       profitTomanPerUnit: Number.isSafeInteger(product.profitTomanPerUnit) ? product.profitTomanPerUnit : 0,
       description: !product.description || product.description === 'درخواست خرید Stars برای حساب یا بات شما؛ مقدار و شیوه تحویل توسط پشتیبانی تأیید می‌شود.'
@@ -168,9 +190,9 @@ products = products.map((product) => {
         : product.description,
     };
   }
-  if (product.id === 'tg-premium') {
+  if (product?.priceMode === 'quote' && product.id === 'tg-premium') {
     migratedProducts = true;
-    return {
+    product = {
       ...product, priceMode: 'fragment-ton', fragmentProduct: 'premium', tonMarketSymbol: '',
       profitTomanPerUnit: Number.isSafeInteger(product.profitTomanPerUnit) ? product.profitTomanPerUnit : 0,
       unit: 'ماه', minQuantity: 3, maxQuantity: 12, quantityStep: 3,
@@ -179,12 +201,41 @@ products = products.map((product) => {
         : product.description,
     };
   }
-  return product;
+  const defaults = DEFAULT_PRODUCTS.find((item) => item.id === product.id);
+  const rule = CATALOG_PRODUCT_RULES[product.id];
+  const normalized = {
+    ...product,
+    category: rule.category,
+    unit: defaults.unit,
+    priceMode: rule.priceMode,
+    priceToman: 0,
+    minQuantity: defaults.minQuantity,
+    maxQuantity: defaults.maxQuantity,
+    quantityStep: defaults.quantityStep,
+    enabled: typeof product.enabled === 'boolean' ? product.enabled : defaults.enabled,
+    profitTomanPerUnit: Number.isSafeInteger(product.profitTomanPerUnit) ? product.profitTomanPerUnit : 0,
+    name: typeof product.name === 'string' && product.name.trim() ? product.name.trim().slice(0, 100) : defaults.name,
+    description: typeof product.description === 'string' && product.description.trim() ? product.description.trim().slice(0, 500) : defaults.description,
+  };
+  if (rule.fragmentProduct) normalized.fragmentProduct = rule.fragmentProduct;
+  if (rule.fragmentProduct) normalized.tonMarketSymbol = '';
+  if (Object.entries({
+    category: normalized.category,
+    unit: normalized.unit,
+    priceMode: normalized.priceMode,
+    priceToman: normalized.priceToman,
+    minQuantity: normalized.minQuantity,
+    maxQuantity: normalized.maxQuantity,
+    quantityStep: normalized.quantityStep,
+    enabled: normalized.enabled,
+    fragmentProduct: normalized.fragmentProduct,
+  }).some(([key, value]) => product[key] !== value)) migratedProducts = true;
+  if (Object.hasOwn(normalized, 'tonMarketSymbol') && !rule.fragmentProduct) {
+    delete normalized.tonMarketSymbol;
+    migratedProducts = true;
+  }
+  return normalized;
 });
-if (!products.some((product) => product?.id === 'crypto-gram-sell')) {
-  products.push(structuredClone(DEFAULT_PRODUCTS.find((product) => product.id === 'crypto-gram-sell')));
-  migratedProducts = true;
-}
 if (!fs.existsSync(SETTINGS_FILE)) saveJson(SETTINGS_FILE, settings);
 if (!fs.existsSync(PRODUCTS_FILE) || migratedProducts) saveJson(PRODUCTS_FILE, products);
 if (!fs.existsSync(WALLETS_FILE)) saveJson(WALLETS_FILE, walletStore);
@@ -620,6 +671,12 @@ function parseProduct(body, existing = null) {
   if (!/^[A-Za-z0-9_-]{3,50}$/.test(id)) return { error: 'شناسه محصول باید ۳ تا ۵۰ حرف انگلیسی، عدد، خط تیره یا زیرخط باشد.' };
   const priceMode = ['quote', 'fixed', 'tabdeal', 'telegram-ton', 'fragment-ton', 'ton-sell'].includes(body.priceMode) ? body.priceMode : '';
   if (!priceMode) return { error: 'مدل قیمت معتبر نیست.' };
+  const catalogRule = CATALOG_PRODUCT_RULES[id];
+  if (!ALLOW_TEST_CATALOG_PRODUCTS) {
+    if (!catalogRule) return { error: 'فهرست فروشگاه ثابت است و فقط پریمیوم، Stars و یک محصول TON را می‌پذیرد.' };
+    if (category !== catalogRule.category || priceMode !== catalogRule.priceMode)
+      return { error: 'دسته و مدل قیمت این محصول ثابت است؛ فقط نام و جزئیات مجاز را ویرایش کن.' };
+  }
   if (priceMode === 'tabdeal' && category !== 'crypto') return { error: 'نرخ زنده Tabdeal فقط برای محصول رمزارز قابل استفاده است.' };
   if (priceMode === 'ton-sell' && category !== 'crypto') return { error: 'فروش TON فقط در دستهٔ رمزارز قابل استفاده است.' };
   if (priceMode === 'ton-sell' && id !== 'crypto-gram-sell') return { error: 'شناسهٔ محصول فروش TON ثابت است و امکان ساخت نمونهٔ تکراری ندارد.' };
@@ -645,6 +702,8 @@ function parseProduct(body, existing = null) {
       return { error: 'بازه قیمت فروش ثابت باید برای همه مقادیر محصول بین ۱ تا ۱٬۰۰۰٬۰۰۰٬۰۰۰٬۰۰۰ تومان بماند.' };
   }
   const unit = cleanText(body.unit, 20) || (category === 'crypto' ? 'واحد' : 'سفارش');
+  if (!ALLOW_TEST_CATALOG_PRODUCTS && catalogRule?.unit && unit.toUpperCase() !== catalogRule.unit)
+    return { error: 'محصول TON فقط با نماد واحد TON ثبت می‌شود.' };
   const description = cleanText(body.description, 500);
   const networkResult = parseNetworks(body.networks);
   if (networkResult.error) return networkResult;
@@ -677,6 +736,8 @@ function parseProduct(body, existing = null) {
   } else if (priceMode === 'fragment-ton') {
     fragmentProduct = cleanText(body.fragmentProduct, 20).toLowerCase();
     if (!['stars', 'premium'].includes(fragmentProduct)) return { error: 'نوع محصول Fragment را Stars یا Premium انتخاب کن.' };
+    if (!ALLOW_TEST_CATALOG_PRODUCTS && catalogRule?.fragmentProduct && fragmentProduct !== catalogRule.fragmentProduct)
+      return { error: 'نوع محصول Fragment برای این مورد قابل تغییر نیست.' };
     tonMarketSymbol = '';
     profitTomanPerUnit = Number(body.profitTomanPerUnit);
     if (!Number.isSafeInteger(profitTomanPerUnit) || profitTomanPerUnit < 0 || profitTomanPerUnit > 1_000_000_000_000)
@@ -1287,10 +1348,9 @@ const server = http.createServer(async (req, res) => {
       if (!customer) return;
       if (rateLimited(`wallet-ton-sale:${customer.id}`, 8, 60 * 60 * 1000)) return sendJson(res, 429, { error: 'درخواست‌های فروش TON زیادی ثبت شده؛ کمی بعد دوباره تلاش کن.' });
       const body = await readBody(req);
-      const product = productById('crypto-gram-sell');
-      if (!product?.enabled || !validTonAddress(settings.gramDepositWalletAddress)) return sendJson(res, 503, { error: 'فروش TON فعلاً غیرفعال است یا نشانی دریافت معتبر تنظیم نشده.' });
+      if (!validTonAddress(settings.gramDepositWalletAddress)) return sendJson(res, 503, { error: 'فروش TON فعلاً غیرفعال است یا نشانی دریافت معتبر تنظیم نشده.' });
       if (!settings.tabdealEnabled) return sendJson(res, 503, { error: 'نرخ بازار TON در تنظیمات مدیریت غیرفعال است.' });
-      const tonQuantity = quantityForProduct(product, body.tonQuantity ?? body.quantity);
+      const tonQuantity = quantityForProduct(TON_WALLET_SALE_LIMITS, body.tonQuantity ?? body.quantity);
       if (tonQuantity === null) return sendJson(res, 400, { error: 'مقدار TON با بازه و گام مجاز سازگار نیست.' });
       const trade = await getAvailableTabdealTrade('TON', 'TONIRT');
       const amounts = calculateTonSellAmounts(tonQuantity, trade, settings.gramSellDiscountBps);
@@ -1787,6 +1847,8 @@ const server = http.createServer(async (req, res) => {
         const action = productMatch[2];
         if (action === 'delete') {
           if (orders.some((order) => order.productId === productMatch[1])) return sendJson(res, 409, { error: 'این محصول سفارش ثبت‌شده دارد؛ آن را غیرفعال کن تا سوابق سفارش محفوظ بماند.' });
+          if (!ALLOW_TEST_CATALOG_PRODUCTS && CATALOG_PRODUCT_IDS.has(productMatch[1]))
+            return sendJson(res, 409, { error: 'محصولات اصلی فروشگاه حذف نمی‌شوند؛ برای پنهان‌کردن یک مورد، آن را غیرفعال کن.' });
           products.splice(index, 1);
         } else if (action === 'toggle') {
           products[index].enabled = !products[index].enabled;

@@ -22,8 +22,8 @@ async function freePort() {
   return port;
 }
 
-async function call(base, route, { method = 'GET', body, cookie } = {}) {
-  const headers = {};
+async function call(base, route, { method = 'GET', body, cookie, headers: additionalHeaders = {} } = {}) {
+  const headers = { ...additionalHeaders };
   if (body !== undefined) headers['content-type'] = 'application/json';
   if (cookie) headers.cookie = cookie;
   const response = await fetch(`${base}${route}`, {
@@ -180,6 +180,7 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
       ADMIN_SETUP_TOKEN: setupToken,
       SITE_DOMAIN: 'vortexnett.shop',
       NODE_ENV: 'test',
+      COINVEXI_TEST_CUSTOM_CATALOG: '1',
       TABDEAL_API_BASE_URL: `http://127.0.0.1:${upstreamPort}`,
       FRAGMENT_PRICES_API_BASE_URL: `http://127.0.0.1:${fragmentPort}`,
     },
@@ -218,7 +219,9 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     assert.equal((await call(base, '/api/admin/state', { cookie: adminCookie })).data.authenticated, true);
 
     const catalog = await call(base, '/api/products');
-    assert.equal(catalog.data.products.length, 7);
+    assert.equal(catalog.data.products.length, 3);
+    assert.deepEqual(catalog.data.products.map((product) => product.id).sort(), ['crypto-ton', 'tg-premium', 'tg-stars']);
+    assert.equal(catalog.data.products.filter((product) => product.category === 'crypto' && product.unit.toUpperCase() === 'TON').length, 1);
     assert.ok(catalog.data.products.every((product) => ['telegram', 'crypto'].includes(product.category)));
     assert.ok(catalog.data.products.every((product) => product.enabled === true));
     const publicStars = catalog.data.products.find((product) => product.id === 'tg-stars');
@@ -278,7 +281,7 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
 
     const quoteOrder = await call(base, '/api/orders', {
       method: 'POST',
-      body: { productId: 'tg-channel', quantity: 1, contact: '@test_customer', destination: '@test_channel delivery notes' },
+      body: { productId: 'crypto-ton', quantity: 1, contact: '@test_customer', destination: 'TXYZ123456789testwallet' },
     });
     assert.equal(quoteOrder.status, 201);
     assert.match(quoteOrder.data.code, /^CX-[A-Z2-9]{10}$/);
@@ -468,6 +471,8 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     assert.equal('marketSymbol' in liveRate, false);
     const fragmentStarsQuote = await call(base, `/api/quotes?${new URLSearchParams({ productId: 'tg-stars', quantity: '100' })}`);
     assert.equal(fragmentStarsQuote.status, 200, `${JSON.stringify(fragmentStarsQuote.data)}\\n${logs}`);
+    const fragmentQuoteTtlMs = Date.parse(fragmentStarsQuote.data.expiresAt) - Date.now();
+    assert.ok(fragmentQuoteTtlMs > 4 * 60_000 && fragmentQuoteTtlMs <= 5 * 60_000, 'customer price quotes remain valid for five minutes');
     assert.equal(fragmentStarsQuote.data.totalToman, 420000);
     assert.equal('sellUnitRateToman' in fragmentStarsQuote.data, false);
     assert.equal('fragmentBasePriceTon' in fragmentStarsQuote.data, false);
@@ -720,17 +725,39 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
   }
 });
 
-test('clears obsolete saved TON markets from Fragment products at startup', { timeout: 10_000 }, async () => {
+test('removes legacy products and clears obsolete Fragment TON markets at startup', { timeout: 10_000 }, async () => {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'coinvexi-fragment-migration-'));
   const port = await freePort();
   const setupToken = randomBytes(32).toString('hex');
   const productsFile = path.join(dataDir, 'coinvexi-products.json');
-  await writeFile(productsFile, JSON.stringify([{
-    id: 'legacy-fragment-stars', category: 'telegram', name: 'Stars', description: '', unit: 'ستاره',
-    priceMode: 'fragment-ton', fragmentProduct: 'stars', tonMarketSymbol: 'TONIRT',
-    profitTomanPerUnit: 0, priceToman: 0, minQuantity: 50, maxQuantity: 100000,
-    quantityStep: 50, enabled: true, networks: [],
-  }]));
+  await writeFile(productsFile, JSON.stringify([
+    {
+      id: 'tg-stars', category: 'telegram', name: 'Stars', description: '', unit: 'ستاره',
+      priceMode: 'fragment-ton', fragmentProduct: 'stars', tonMarketSymbol: 'TONIRT',
+      profitTomanPerUnit: 0, priceToman: 0, minQuantity: 50, maxQuantity: 100000,
+      quantityStep: 50, enabled: true, networks: [],
+    },
+    {
+      id: 'crypto-ton', category: 'crypto', name: 'تون‌کوین (TON)', description: 'تنها محصول TON',
+      unit: 'TON', priceMode: 'quote', priceToman: 0, minQuantity: 1, maxQuantity: 1000000,
+      quantityStep: 1, enabled: false,
+    },
+    {
+      id: 'legacy-gram', category: 'crypto', name: 'گرام', description: 'محصول قدیمی GRAM',
+      unit: 'GRAM', priceMode: 'quote', priceToman: 0, minQuantity: 1, maxQuantity: 100000,
+      quantityStep: 1, enabled: true,
+    },
+    {
+      id: 'crypto-gram-sell', category: 'crypto', name: 'فروش گرام قدیمی', description: '',
+      unit: 'TON', priceMode: 'ton-sell', priceToman: 0, minQuantity: 0.01, maxQuantity: 100000,
+      quantityStep: 0.01, enabled: true,
+    },
+    {
+      id: 'extra-ton', category: 'crypto', name: 'تون تکراری', description: '',
+      unit: 'TON', priceMode: 'quote', priceToman: 0, minQuantity: 1, maxQuantity: 100000,
+      quantityStep: 1, enabled: true,
+    },
+  ]));
   const child = spawn(process.execPath, [SERVER_FILE], {
     env: {
       ...process.env,
@@ -738,7 +765,7 @@ test('clears obsolete saved TON markets from Fragment products at startup', { ti
       API_HOST: '127.0.0.1',
       DATA_DIR: dataDir,
       ADMIN_SETUP_TOKEN: setupToken,
-      NODE_ENV: 'test',
+      NODE_ENV: 'production',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -746,6 +773,7 @@ test('clears obsolete saved TON markets from Fragment products at startup', { ti
   child.stdout.setEncoding('utf8').on('data', (chunk) => { logs += chunk; });
   child.stderr.setEncoding('utf8').on('data', (chunk) => { logs += chunk; });
   const base = `http://127.0.0.1:${port}`;
+  const secureHeaders = { 'x-forwarded-proto': 'https' };
 
   try {
     let ready = false;
@@ -759,15 +787,31 @@ test('clears obsolete saved TON markets from Fragment products at startup', { ti
     }
     assert.ok(ready, `API did not start in time:\n${logs}`);
     const setup = await call(base, '/api/admin/setup', {
-      method: 'POST', body: { setupToken, password: 'MigrationSecurePass123!' },
+      method: 'POST', body: { setupToken, password: 'MigrationSecurePass123!' }, headers: secureHeaders,
     });
     assert.equal(setup.status, 201, `${JSON.stringify(setup.data)}\\n${logs}`);
     const adminCookie = cookieFrom(setup);
-    const adminProducts = await call(base, '/api/admin/products', { cookie: adminCookie });
+    const adminProducts = await call(base, '/api/admin/products', { cookie: adminCookie, headers: secureHeaders });
     assert.equal(adminProducts.status, 200);
-    assert.equal(adminProducts.data.products[0].tonMarketSymbol, '');
+    assert.deepEqual(adminProducts.data.products.map((product) => product.id).sort(), ['crypto-ton', 'tg-premium', 'tg-stars']);
+    assert.equal(adminProducts.data.products.filter((product) => product.unit === 'TON').length, 1);
+    assert.equal(adminProducts.data.products.find((product) => product.id === 'crypto-ton').enabled, true, 'the single TON listing should be active after catalog cleanup');
+    assert.equal(adminProducts.data.products.find((product) => product.id === 'tg-stars').tonMarketSymbol, '');
     const persistedProducts = JSON.parse(await readFile(productsFile, 'utf8'));
-    assert.equal(persistedProducts[0].tonMarketSymbol, '', 'the obsolete market choice should be removed from disk');
+    assert.deepEqual(persistedProducts.map((product) => product.id).sort(), ['crypto-ton', 'tg-premium', 'tg-stars'], 'legacy products must be removed from persisted catalog data');
+    assert.equal(persistedProducts.find((product) => product.id === 'tg-stars').tonMarketSymbol, '', 'the obsolete market choice should be removed from disk');
+    const addUnsupported = await call(base, '/api/admin/products', {
+      method: 'POST', cookie: adminCookie, headers: secureHeaders,
+      body: { id: 'extra-usdt', category: 'crypto', name: 'USDT', unit: 'USDT', priceMode: 'quote', minQuantity: 1, maxQuantity: 100, quantityStep: 1, enabled: true },
+    });
+    assert.equal(addUnsupported.status, 400, 'production keeps the catalog restricted to the three requested items');
+    const editTonAsGram = await call(base, '/api/admin/products/crypto-ton/edit', {
+      method: 'POST', cookie: adminCookie, headers: secureHeaders,
+      body: { category: 'crypto', name: 'GRAM', unit: 'GRAM', description: 'legacy', priceMode: 'quote', minQuantity: 1, maxQuantity: 100, quantityStep: 1, enabled: true },
+    });
+    assert.equal(editTonAsGram.status, 400, 'the single TON listing cannot be renamed into another asset');
+    const deleteTon = await call(base, '/api/admin/products/crypto-ton/delete', { method: 'POST', cookie: adminCookie, headers: secureHeaders });
+    assert.equal(deleteTon.status, 409, 'fixed catalog products can only be temporarily disabled');
   } finally {
     if (child.exitCode === null && child.signalCode === null) {
       const stopped = await new Promise((resolve) => {
@@ -880,7 +924,8 @@ test('wallet accounts, card-to-card review, withdrawals, TON sale and order paym
     assert.equal(setup.status,201,JSON.stringify(setup.data));
     const adminCookie = cookieFrom(setup);
     const initialCatalog = await call(base,'/api/products');
-    assert.equal(initialCatalog.data.products.some((product)=>product.id==='crypto-gram-sell'),false,'TON sale stays hidden until its address and rate source are configured');
+    assert.deepEqual(initialCatalog.data.products.map((product)=>product.id).sort(),['crypto-ton','tg-premium','tg-stars']);
+    assert.equal(initialCatalog.data.products.filter((product)=>product.unit==='TON').length,1,'the storefront keeps exactly one TON product');
     const invalidTonAddress = await call(base,'/api/admin/settings',{method:'POST',cookie:adminCookie,body:{
       paymentCardNumber:'6219861417048104',paymentCardHolder:'لیلا موسوی',gramDepositWalletAddress:'not-a-ton-wallet-address',
       gramSellDiscountPercent:2,tabdealEnabled:true,fragmentPricingEnabled:false,
@@ -902,21 +947,15 @@ test('wallet accounts, card-to-card review, withdrawals, TON sale and order paym
     assert.equal(publicConfig.data.paymentCardHolder,'لیلا موسوی');
     assert.equal('gramDepositWalletAddress' in publicConfig.data,false,'the deposit address is revealed only for a created sale request');
     const catalog = await call(base,'/api/products');
-    assert.ok(catalog.data.products.some((product)=>product.id==='crypto-gram-sell'));
+    assert.equal(catalog.data.products.filter((product)=>product.unit==='TON').length,1);
+    assert.equal(catalog.data.products.some((product)=>product.id==='crypto-gram-sell'),false,'legacy TON sale rows are not exposed as duplicate catalog products');
     const duplicateTonProduct = await call(base,'/api/admin/products',{method:'POST',cookie:adminCookie,body:{
       id:'crypto-gram-sell-copy',category:'crypto',name:'TON تکراری',unit:'TON',priceMode:'ton-sell',
       minQuantity:0.01,maxQuantity:100,quantityStep:0.01,enabled:true,
     }});
-    assert.equal(duplicateTonProduct.status,400,'the special TON-sale product cannot be duplicated');
-    const hideTonProduct = await call(base,'/api/admin/products/crypto-gram-sell/toggle',{method:'POST',cookie:adminCookie});
-    assert.equal(hideTonProduct.status,200);
-    assert.equal((await call(base,'/api/products')).data.products.some((product)=>product.id==='crypto-gram-sell'),false,'disabled products are fully hidden from the storefront');
-    const showTonProduct = await call(base,'/api/admin/products/crypto-gram-sell/toggle',{method:'POST',cookie:adminCookie});
-    assert.equal(showTonProduct.status,200);
-    assert.ok((await call(base,'/api/products')).data.products.some((product)=>product.id==='crypto-gram-sell'),'the manager can reactivate the hidden product');
+    assert.equal(duplicateTonProduct.status,400,'a second TON product cannot be created');
     const price = await call(base,'/api/prices');
-    const tonPrice = price.data.prices.find((item)=>item.productId==='crypto-gram-sell');
-    assert.equal(tonPrice.sellUnitRateToman,'3430000');
+    assert.equal(price.data.prices.some((item)=>item.productId==='crypto-gram-sell'),false,'wallet TON sale is no longer a catalog rate item');
 
     const registration = await call(base,'/api/wallet/register',{method:'POST',body:{username:'wallet_customer',password:'WalletCustomerSecurePass123!'}});
     assert.equal(registration.status,201,JSON.stringify(registration.data));
@@ -960,7 +999,7 @@ test('wallet accounts, card-to-card review, withdrawals, TON sale and order paym
     assert.equal(withdrawalPaid.status,200,JSON.stringify(withdrawalPaid.data));
     assert.equal((await call(base,'/api/wallet/session',{cookie:customerCookie})).data.balanceToman,400000);
 
-    const walletOrder = await call(base,'/api/orders',{method:'POST',cookie:customerCookie,body:{productId:'tg-channel',quantity:1,contact:'@wallet_customer',destination:'@wallet_channel'}});
+    const walletOrder = await call(base,'/api/orders',{method:'POST',cookie:customerCookie,body:{productId:'crypto-ton',quantity:1,contact:'@wallet_customer',destination:'@wallet_channel'}});
     assert.equal(walletOrder.status,201);
     const beforeQuotePay = await call(base,`/api/orders/${walletOrder.data.code}/payment`,{method:'POST',cookie:customerCookie,body:{method:'wallet'}});
     assert.equal(beforeQuotePay.status,409,'wallet payment is unavailable until the manager quotes the order');
@@ -979,7 +1018,7 @@ test('wallet accounts, card-to-card review, withdrawals, TON sale and order paym
     assert.equal(rejectNoRefund.status,200,JSON.stringify(rejectNoRefund.data));
     assert.equal((await call(base,'/api/wallet/session',{cookie:customerCookie})).data.balanceToman,200000);
 
-    const cardOrder = await call(base,'/api/orders',{method:'POST',cookie:customerCookie,body:{productId:'tg-channel',quantity:1,contact:'@wallet_customer',destination:'@wallet_channel'}});
+    const cardOrder = await call(base,'/api/orders',{method:'POST',cookie:customerCookie,body:{productId:'crypto-ton',quantity:1,contact:'@wallet_customer',destination:'@wallet_channel'}});
     assert.equal(cardOrder.status,201);
     const quoteCardOrder = await call(base,`/api/admin/orders/${cardOrder.data.code}/update`,{method:'POST',cookie:adminCookie,body:{status:'quoted',totalToman:50000}});
     assert.equal(quoteCardOrder.status,200);

@@ -182,6 +182,11 @@ body.has-cursor a,body.has-cursor button,body.has-cursor input{cursor:none}
 .btn-telegram{background:linear-gradient(135deg,var(--tg-2),var(--tg) 60%,#1a7fb8);color:#fff;
   box-shadow:0 10px 34px -10px rgba(34,158,217,.6)}
 .btn-telegram:hover{box-shadow:0 14px 40px -10px rgba(34,158,217,.85)}
+.btn-support{border:1px solid rgba(94,231,255,.7);background:linear-gradient(120deg,#a7f3ff 0%,#68c9ee 48%,#9a89f5 100%);color:#071018;box-shadow:0 10px 34px -11px rgba(94,231,255,.5)}
+.btn-support:hover{box-shadow:0 16px 42px -10px rgba(94,231,255,.62);transform:translateY(-2px)}
+.btn-support:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.btn-support .btn-ico{width:19px;height:19px}
+.nav-support{white-space:nowrap}
 .btn-ghost{border:1px solid var(--glass-brd);background:var(--glass);backdrop-filter:blur(10px);color:var(--ink)}
 .btn-ghost:hover{border-color:rgba(216,180,106,.65)}
 .btn-arrow{transition:transform .4s var(--ease);font-size:.95em}
@@ -351,7 +356,7 @@ body.has-cursor a,body.has-cursor button,body.has-cursor input{cursor:none}
 .support-box .section-title{margin-bottom:14px}
 .support-text{color:var(--ink-dim);margin-bottom:30px}
 .support-actions{display:flex;align-items:center;justify-content:center;gap:18px;flex-wrap:wrap}
-.support-id{font-family:var(--font-latin);font-weight:700;font-size:17px;color:#8fd8ff;letter-spacing:.04em}
+.support-id{max-width:100%;font-size:13px;font-weight:600;line-height:1.8;color:var(--ink-faint);overflow-wrap:anywhere}
 .support-note{margin-top:22px;font-size:13px;color:var(--ink-faint)}
 
 /* ── فوتر ──────────────────────────────────────────────────── */
