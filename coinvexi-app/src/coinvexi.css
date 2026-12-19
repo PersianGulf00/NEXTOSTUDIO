@@ -20,7 +20,7 @@
 .product-card>*{position:relative;z-index:1}
 .product-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
 .product-icon{width:46px;height:46px;display:grid;place-items:center;flex:none;overflow:hidden;border-radius:15px;background:linear-gradient(145deg,rgba(94,231,255,.15),rgba(139,123,255,.08));border:1px solid rgba(94,231,255,.3);font-size:22px;box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
-.product-icon svg{display:block;width:38px;height:38px}
+.product-icon svg,.product-icon img{display:block;width:38px;height:38px;object-fit:contain}
 .product-icon--telegram-premium{background:linear-gradient(145deg,rgba(124,131,255,.2),rgba(30,40,78,.2));border-color:rgba(168,181,255,.55)}
 .product-icon--telegram-stars{background:linear-gradient(145deg,rgba(230,183,78,.18),rgba(58,42,18,.14));border-color:rgba(230,183,78,.55)}
 .product-icon--ton{background:linear-gradient(145deg,rgba(21,155,215,.16),rgba(10,62,100,.18));border-color:rgba(102,200,240,.55)}
@@ -97,7 +97,7 @@
   .product-card{min-height:245px;padding:14px 12px 12px}
   .product-top{gap:6px;margin-bottom:11px}
   .product-icon{width:40px;height:40px;border-radius:13px}
-  .product-icon svg{width:34px;height:34px}
+  .product-icon svg,.product-icon img{width:34px;height:34px}
   .product-tag{font-size:9.5px;padding:4px 7px}
   .product-card h3{font-size:15px;line-height:1.45;margin-bottom:4px}
   .product-description{font-size:11.5px!important;line-height:1.65!important;min-height:0;-webkit-line-clamp:2}
