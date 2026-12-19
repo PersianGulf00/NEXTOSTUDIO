@@ -15,6 +15,7 @@ const PORT = Number(process.env.API_PORT || 9273);
 const HOST = process.env.API_HOST || '127.0.0.1';
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const SETTINGS_FILE = path.join(DATA_DIR, 'coinvexi-settings.json');
+const TABDEAL_CREDENTIALS_FILE = path.join(DATA_DIR, 'coinvexi-tabdeal-credentials.json');
 const PRODUCTS_FILE = path.join(DATA_DIR, 'coinvexi-products.json');
 const ORDERS_FILE = path.join(DATA_DIR, 'coinvexi-orders.json');
 const BOOTSTRAP_TOKEN = String(process.env.ADMIN_SETUP_TOKEN || '').trim();
@@ -96,6 +97,11 @@ const customerQuotes = new Map();
 let tabdealMarketsCache = { expiresAt: 0, markets: null };
 const nowIso = () => new Date().toISOString();
 const cleanText = (value, max = 500) => String(value ?? '').normalize('NFC').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, max);
+const storedTabdealCredentials = loadJson(TABDEAL_CREDENTIALS_FILE, {});
+let tabdealCredentials = {
+  apiKey: typeof storedTabdealCredentials?.apiKey === 'string' ? storedTabdealCredentials.apiKey : '',
+  apiSecret: typeof storedTabdealCredentials?.apiSecret === 'string' ? storedTabdealCredentials.apiSecret : '',
+};
 const sha256 = (text) => crypto.createHash('sha256').update(String(text)).digest('hex');
 
 function rateLimited(key, limit, windowMs) {
@@ -790,18 +796,42 @@ const server = http.createServer(async (req, res) => {
           paymentInstructions: cleanText(settings.paymentInstructions, 800),
           siteDomain: cleanText(settings.siteDomain, 100),
           tabdealEnabled: settings.tabdealEnabled === true,
+          tabdealCredentialsConfigured: Boolean(tabdealCredentials.apiKey && tabdealCredentials.apiSecret),
         });
       }
       if (pathname === '/api/admin/settings' && req.method === 'POST') {
         const body = await readBody(req);
-        const supportTelegram = cleanText(body.supportTelegram, 40).replace(/^@/, '');
+        const supportTelegram = body.supportTelegram === undefined
+          ? cleanText(settings.supportTelegram, 40)
+          : cleanText(body.supportTelegram, 40).replace(/^@/, '');
         if (supportTelegram && !/^[A-Za-z0-9_]{5,32}$/.test(supportTelegram)) return sendJson(res, 400, { error: 'نام کاربری تلگرام باید ۵ تا ۳۲ حرف انگلیسی، عدد یا زیرخط باشد.' });
         if (body.tabdealEnabled !== undefined && typeof body.tabdealEnabled !== 'boolean') return sendJson(res, 400, { error: 'وضعیت اتصال نرخ Tabdeal معتبر نیست.' });
+        if (body.clearTabdealCredentials !== undefined && typeof body.clearTabdealCredentials !== 'boolean') return sendJson(res, 400, { error: 'فرمان حذف API معتبر نیست.' });
+        if ((body.tabdealApiKey !== undefined && typeof body.tabdealApiKey !== 'string')
+          || (body.tabdealApiSecret !== undefined && typeof body.tabdealApiSecret !== 'string'))
+          return sendJson(res, 400, { error: 'قالب اطلاعات API معتبر نیست.' });
+        const apiKey = typeof body.tabdealApiKey === 'string' ? body.tabdealApiKey.trim() : '';
+        const apiSecret = typeof body.tabdealApiSecret === 'string' ? body.tabdealApiSecret.trim() : '';
+        if ((apiKey && /[\u0000-\u001f\u007f]/.test(apiKey)) || (apiSecret && /[\u0000-\u001f\u007f]/.test(apiSecret))
+          || apiKey.length > 512 || apiSecret.length > 512) return sendJson(res, 400, { error: 'قالب یا طول اطلاعات API معتبر نیست.' });
+        const credentialsChange = Boolean(body.clearTabdealCredentials || apiKey || apiSecret);
+        if (credentialsChange && process.env.NODE_ENV !== 'test'
+          && req.headers['x-forwarded-proto'] !== 'https' && !req.socket.encrypted)
+          return sendJson(res, 400, { error: 'اطلاعات API فقط از اتصال HTTPS ذخیره می‌شود.' });
+        if (body.clearTabdealCredentials && (apiKey || apiSecret)) return sendJson(res, 400, { error: 'برای حذف API، فیلدهای کلید و Secret را خالی بگذار.' });
+        if ((apiKey && !apiSecret) || (!apiKey && apiSecret)) return sendJson(res, 400, { error: 'برای ثبت API، Key و Secret را هر دو وارد کن.' });
         settings.supportTelegram = supportTelegram;
-        settings.paymentInstructions = cleanText(body.paymentInstructions, 800);
+        if (body.paymentInstructions !== undefined) settings.paymentInstructions = cleanText(body.paymentInstructions, 800);
         if (body.tabdealEnabled !== undefined) settings.tabdealEnabled = body.tabdealEnabled;
+        if (body.clearTabdealCredentials) {
+          tabdealCredentials = { apiKey: '', apiSecret: '' };
+          saveJson(TABDEAL_CREDENTIALS_FILE, tabdealCredentials);
+        } else if (apiKey && apiSecret) {
+          tabdealCredentials = { apiKey, apiSecret };
+          saveJson(TABDEAL_CREDENTIALS_FILE, tabdealCredentials);
+        }
         saveSettings();
-        return sendJson(res, 200, { ok: true });
+        return sendJson(res, 200, { ok: true, tabdealCredentialsConfigured: Boolean(tabdealCredentials.apiKey && tabdealCredentials.apiSecret) });
       }
       if (pathname === '/api/admin/change-password' && req.method === 'POST') {
         const body = await readBody(req);

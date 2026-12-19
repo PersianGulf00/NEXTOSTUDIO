@@ -59,7 +59,7 @@
         <p class="hint">قیمت «استعلامی» یعنی پیش از پرداخت باید مبلغ را دستی تأیید کنید. قیمت رمزارز و شبکه انتقال از منبع معتبر و هم‌زمان بررسی شود.</p>
         <div class="product-layout">
           <form id="product-form" class="product-form panel" style="margin:0;padding:15px">
-            <h2 id="product-form-title">افزودن محصول</h2>
+            <h2 id="product-form-title" tabindex="-1">افزودن محصول</h2>
             <input id="product-id" type="hidden" />
             <div class="product-grid">
               <div class="field"><label for="product-category">دسته</label><select id="product-category"><option value="telegram">خدمات تلگرام</option><option value="crypto">ارز دیجیتال</option></select></div>
@@ -101,6 +101,16 @@
           <div class="field"><label for="setting-support">نام کاربری پشتیبانی تلگرام</label><input id="setting-support" maxlength="40" placeholder="مثلاً coinvexi_support" /><small>فقط نام کاربری عمومی، بدون @. لینک پشتیبانی به‌صورت خودکار ساخته می‌شود.</small></div>
           <div class="field"><label for="setting-payment">راهنمای پرداخت و هماهنگی</label><textarea id="setting-payment" maxlength="800" rows="4" placeholder="مثلاً: پس از تأیید نرخ و شبکه، جزئیات پرداخت به شما اعلام می‌شود."></textarea><small>این متن برای همه بازدیدکنندگان قابل مشاهده است؛ اطلاعات حساس در آن ننویس.</small></div>
           <button class="btn" type="submit" id="settings-save">ذخیره تنظیمات</button><p class="msg" id="settings-msg" role="status"></p>
+        </form>
+        <form id="tabdeal-credentials-form" class="setting-block panel" style="margin-top:22px">
+          <h2>API حساب Tabdeal</h2>
+          <p class="hint">این بخش فقط برای اتصال‌های خصوصیِ خواندنی مثل فهرست شبکه‌هاست؛ نرخ عمومی Tabdeal همچنان به کلید نیاز ندارد. API Key و Secret روی سرور با دسترسی محدود ذخیره می‌شوند و هیچ‌گاه در پاسخ فروشگاه یا تنظیمات خواندنی پنل برگردانده نمی‌شوند.</p>
+          <p class="warning">کلید را فقط با مجوز خواندن بساز؛ معامله و برداشت را غیرفعال نگه دار. برای انتقال Secret از پنل HTTPS استفاده کن. تا اتصال به endpoint رسمی شبکه‌ها، ثبت این اطلاعات به‌تنهایی فهرست شبکه‌ها را فعال نمی‌کند.</p>
+          <p id="tabdeal-credentials-status" class="product-admin-meta" role="status">وضعیت API: تنظیم نشده</p>
+          <div class="field"><label for="setting-tabdeal-api-key">API Key</label><input id="setting-tabdeal-api-key" type="password" maxlength="512" autocomplete="new-password" placeholder="برای حفظ امنیت دوباره نمایش داده نمی‌شود" /></div>
+          <div class="field"><label for="setting-tabdeal-api-secret">API Secret</label><input id="setting-tabdeal-api-secret" type="password" maxlength="512" autocomplete="new-password" placeholder="Secret فقط یک‌بار هنگام ثبت ارسال می‌شود" /></div>
+          <div class="form-row"><button class="btn" id="tabdeal-credentials-save" type="submit">ذخیره امن API</button><button class="btn secondary" id="tabdeal-credentials-clear" type="button">حذف API ذخیره‌شده</button></div>
+          <p class="msg" id="tabdeal-credentials-msg" role="status"></p>
         </form>
         <form id="password-form" class="setting-block panel danger-zone" style="margin-top:22px">
           <h2>تغییر رمز مدیریت</h2>
@@ -371,12 +381,55 @@
     });
     $('#products-list').addEventListener('click',async(event)=>{
       const edit=event.target.closest('[data-product-edit]'); const toggle=event.target.closest('[data-product-toggle]');
-      if(edit){const product=productCache.find((item)=>item.id===edit.dataset.productEdit);if(!product)return;$('#product-id').value=product.id;$('#product-category').value=product.category;$('#product-name').value=product.name;$('#product-unit').value=product.unit;$('#product-description').value=product.description;$('#product-price-mode').value=product.priceMode;$('#product-price').value=product.priceToman||'';$('#product-markup').value=product.markupBps?product.markupBps/100:'';$('#product-market').value=product.marketSymbol||'';$('#product-min').value=product.minQuantity;$('#product-max').value=product.maxQuantity;$('#product-step').value=product.quantityStep;$('#product-enabled').checked=product.enabled;$('#product-networks').innerHTML='';(product.networks||[]).forEach(addNetworkRow);syncProductPriceFields();syncAssetPicker();if(product.priceMode==='tabdeal')await loadTabdealMarkets(product.unit,product.marketSymbol||'');$('#product-form-title').textContent='ویرایش محصول';$('#product-cancel').hidden=false;$('#products-view').scrollIntoView({behavior:'smooth'});return;}
+      if (edit) {
+        const product = productCache.find((item) => item.id === edit.dataset.productEdit);
+        if (!product) return;
+        $('#product-id').value = product.id;
+        $('#product-category').value = product.category;
+        $('#product-name').value = product.name;
+        $('#product-unit').value = product.unit;
+        $('#product-description').value = product.description;
+        $('#product-price-mode').value = product.priceMode;
+        $('#product-price').value = product.priceToman || '';
+        $('#product-markup').value = product.markupBps ? product.markupBps / 100 : '';
+        $('#product-market').value = product.marketSymbol || '';
+        $('#product-min').value = product.minQuantity;
+        $('#product-max').value = product.maxQuantity;
+        $('#product-step').value = product.quantityStep;
+        $('#product-enabled').checked = product.enabled;
+        $('#product-networks').innerHTML = '';
+        (product.networks || []).forEach(addNetworkRow);
+        syncProductPriceFields();
+        syncAssetPicker();
+        $('#product-form-title').textContent = `ویرایش: ${product.name}`;
+        $('#product-cancel').hidden = false;
+        $('#product-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        $('#product-form-title').focus({ preventScroll: true });
+        if (product.priceMode === 'tabdeal') loadTabdealMarkets(product.unit, product.marketSymbol || '');
+        return;
+      }
       if(toggle){toggle.disabled=true;try{await api(`/api/admin/products/${encodeURIComponent(toggle.dataset.productToggle)}/toggle`,{method:'POST'});await loadProducts();}catch(error){alert(error.message);}finally{toggle.disabled=false;}}
     });
 
-    async function loadSettings(){try{const data=await api('/api/admin/settings');$('#setting-support').value=data.supportTelegram||'';$('#setting-payment').value=data.paymentInstructions||'';$('#setting-tabdeal-enabled').checked=data.tabdealEnabled===true;$('#site-link').textContent=`مشاهده فروشگاه · ${data.siteDomain||''} ↗`;}catch(error){message('#settings-msg',error.message);}}
+    async function loadSettings(){try{const data=await api('/api/admin/settings');$('#setting-support').value=data.supportTelegram||'';$('#setting-payment').value=data.paymentInstructions||'';$('#setting-tabdeal-enabled').checked=data.tabdealEnabled===true;$('#site-link').textContent=`مشاهده فروشگاه · ${data.siteDomain||''} ↗`;$('#setting-tabdeal-api-key').value='';$('#setting-tabdeal-api-secret').value='';$('#tabdeal-credentials-status').textContent=data.tabdealCredentialsConfigured?'API در فایل خصوصی سرور ثبت شده؛ مقدار کلیدها نمایش داده نمی‌شود.':'API تنظیم نشده است.';}catch(error){message('#settings-msg',error.message);}}
     $('#settings-form').addEventListener('submit',async(event)=>{event.preventDefault();const button=$('#settings-save');button.disabled=true;try{await api('/api/admin/settings',{method:'POST',body:{supportTelegram:$('#setting-support').value.trim(),paymentInstructions:$('#setting-payment').value.trim(),tabdealEnabled:$('#setting-tabdeal-enabled').checked}});message('#settings-msg','تنظیمات ذخیره شد.',true);}catch(error){message('#settings-msg',error.message);}finally{button.disabled=false;}});
+    $('#tabdeal-credentials-form').addEventListener('submit',async(event)=>{
+      event.preventDefault();
+      const apiKey=$('#setting-tabdeal-api-key').value.trim();
+      const apiSecret=$('#setting-tabdeal-api-secret').value.trim();
+      if(!apiKey||!apiSecret)return message('#tabdeal-credentials-msg','API Key و Secret را هر دو وارد کن.');
+      const button=$('#tabdeal-credentials-save');button.disabled=true;message('#tabdeal-credentials-msg','در حال ذخیره امن روی سرور…',true);
+      try{await api('/api/admin/settings',{method:'POST',body:{tabdealApiKey:apiKey,tabdealApiSecret:apiSecret}});$('#setting-tabdeal-api-key').value='';$('#setting-tabdeal-api-secret').value='';$('#tabdeal-credentials-status').textContent='API روی سرور ثبت شد؛ مقدار کلیدها برای امنیت نمایش داده نمی‌شود.';message('#tabdeal-credentials-msg','اطلاعات API امن ذخیره شد؛ پس از تعیین endpoint رسمی، اتصال شبکه‌ها فعال می‌شود.',true);}
+      catch(error){message('#tabdeal-credentials-msg',error.message);}
+      finally{button.disabled=false;}
+    });
+    $('#tabdeal-credentials-clear').addEventListener('click',async()=>{
+      if(!confirm('اطلاعات API ذخیره‌شده از سرور حذف شود؟'))return;
+      const button=$('#tabdeal-credentials-clear');button.disabled=true;
+      try{await api('/api/admin/settings',{method:'POST',body:{clearTabdealCredentials:true}});$('#setting-tabdeal-api-key').value='';$('#setting-tabdeal-api-secret').value='';$('#tabdeal-credentials-status').textContent='API تنظیم نشده است.';message('#tabdeal-credentials-msg','اطلاعات API حذف شد.',true);}
+      catch(error){message('#tabdeal-credentials-msg',error.message);}
+      finally{button.disabled=false;}
+    });
     $('#test-tabdeal-connection').addEventListener('click',async()=>{const button=$('#test-tabdeal-connection');button.disabled=true;$('#tabdeal-connection-status').textContent='در حال بررسی…';try{const data=await api('/api/admin/tabdeal/markets?refresh=1');$('#tabdeal-connection-status').textContent=`فهرست دریافت شد · ${faNum(data.markets.length)} بازار فعال IRT · دریافت معامله را جداگانه در فرم محصول آزمون کن`;$('#tabdeal-connection-status').style.color='var(--green)';}catch(error){$('#tabdeal-connection-status').textContent=error.message;$('#tabdeal-connection-status').style.color='var(--red)';}finally{button.disabled=false;}});
     $('#password-form').addEventListener('submit',async(event)=>{event.preventDefault();const button=$('#password-save');button.disabled=true;try{await api('/api/admin/change-password',{method:'POST',body:{currentPassword:$('#password-current').value,newPassword:$('#password-new').value}});$('#password-form').reset();message('#password-msg','رمز مدیریت تغییر کرد.',true);}catch(error){message('#password-msg',error.message);}finally{button.disabled=false;}});
     syncProductPriceFields(); syncAssetPicker();

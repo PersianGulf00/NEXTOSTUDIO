@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
 import { createServer as createHttpServer } from 'node:http';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -138,8 +138,29 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     assert.ok(adminCatalog.data.products.every((product) => product.enabled === true));
     const initialAdminSettings = await call(base, '/api/admin/settings', { cookie: adminCookie });
     assert.equal(initialAdminSettings.data.tabdealEnabled, false, 'live prices should be opt-in');
-    assert.equal('apiKey' in initialAdminSettings.data, false);
-    assert.equal('apiSecret' in initialAdminSettings.data, false);
+    assert.equal(initialAdminSettings.data.tabdealCredentialsConfigured, false);
+    assert.equal('tabdealApiKey' in initialAdminSettings.data, false);
+    assert.equal('tabdealApiSecret' in initialAdminSettings.data, false);
+    const storedCredentials = await call(base, '/api/admin/settings', {
+      method: 'POST', cookie: adminCookie,
+      body: { tabdealApiKey: 'test-read-only-key', tabdealApiSecret: 'test-read-only-secret' },
+    });
+    assert.equal(storedCredentials.status, 200);
+    assert.equal(storedCredentials.data.tabdealCredentialsConfigured, true);
+    const credentialFileStat = await stat(path.join(dataDir, 'coinvexi-tabdeal-credentials.json'));
+    assert.equal(credentialFileStat.mode & 0o777, 0o600, 'private API credentials must be stored with owner-only permissions');
+    const credentialStatus = await call(base, '/api/admin/settings', { cookie: adminCookie });
+    assert.equal(credentialStatus.data.tabdealCredentialsConfigured, true);
+    assert.equal('tabdealApiKey' in credentialStatus.data, false, 'secret credentials must never be returned by the settings API');
+    assert.equal('tabdealApiSecret' in credentialStatus.data, false, 'secret credentials must never be returned by the settings API');
+    const publicConfigWithoutCredentials = await call(base, '/api/config');
+    assert.equal('tabdealApiKey' in publicConfigWithoutCredentials.data, false);
+    assert.equal('tabdealApiSecret' in publicConfigWithoutCredentials.data, false);
+    const clearedCredentials = await call(base, '/api/admin/settings', {
+      method: 'POST', cookie: adminCookie, body: { clearTabdealCredentials: true },
+    });
+    assert.equal(clearedCredentials.status, 200);
+    assert.equal(clearedCredentials.data.tabdealCredentialsConfigured, false);
 
     const quoteOrder = await call(base, '/api/orders', {
       method: 'POST',
