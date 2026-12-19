@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+.vite/
+*.zip
+# Shop backend runtime data and bootstrap secrets — never commit
+server/data/
+server/coinvexi-data/
+server/coinvexi.env

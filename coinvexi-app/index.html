@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#050508" />
+  <meta name="description" content="COINVEXI؛ ثبت درخواست خدمات مجازی تلگرام و خرید رمزارز با قیمت و شرایط شفاف، تأیید پیش از پرداخت و پشتیبانی انسانی." />
+  <meta property="og:title" content="COINVEXI | خدمات تلگرام و رمزارز" />
+  <meta property="og:description" content="بازار خدمات تلگرام و دارایی‌های دیجیتال؛ هر سفارش پیش از پرداخت توسط پشتیبانی تأیید می‌شود." />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <title>COINVEXI | خدمات تلگرام و رمزارز</title>
+</head>
+<body>
+  <a class="skip-link" href="#catalog">رفتن به محصولات</a>
+  <canvas id="webgl" aria-hidden="true"></canvas>
+  <div class="bg-fallback" aria-hidden="true">
+    <span class="blob blob-a"></span><span class="blob blob-b"></span><span class="blob blob-c"></span>
+  </div>
+  <div class="vignette" aria-hidden="true"></div>
+  <div class="noise" aria-hidden="true"></div>
+  <div id="cursor-ring" aria-hidden="true"></div>
+  <div id="cursor-dot" aria-hidden="true"></div>
+
+  <header id="site-nav">
+    <div id="scroll-progress" aria-hidden="true"></div>
+    <nav class="nav-inner" aria-label="ناوبری اصلی">
+      <a href="#hero" class="logo">COINVEXI<span>®</span></a>
+      <ul class="nav-links">
+        <li><a href="#catalog">محصولات</a></li>
+        <li><a href="#how-it-works">مراحل سفارش</a></li>
+        <li><a href="#track">پیگیری</a></li>
+        <li><a href="#faq">سوالات متداول</a></li>
+      </ul>
+      <a href="#catalog" class="btn btn-small btn-primary nav-cta"><span class="btn-label">شروع سفارش</span><span class="btn-arrow" aria-hidden="true">↙</span></a>
+      <button id="menu-btn" type="button" aria-label="باز کردن منو" aria-expanded="false" aria-controls="mobile-menu">
+        <span></span><span></span>
+      </button>
+    </nav>
+  </header>
+
+  <div id="mobile-menu" aria-hidden="true">
+    <div class="mm-wrap">
+      <div class="mm-head">
+        <span class="mm-logo">COINVEXI<span>®</span></span>
+        <button type="button" id="mm-close" aria-label="بستن منو">✕</button>
+      </div>
+      <nav class="mm-nav" aria-label="منوی موبایل">
+        <a class="mm-item" href="#catalog"><span class="mm-ico">✦</span><span>مشاهده محصولات</span><span class="mm-chev">‹</span></a>
+        <a class="mm-item" href="#how-it-works"><span class="mm-ico">↗</span><span>مراحل سفارش</span><span class="mm-chev">‹</span></a>
+        <a class="mm-item" href="#track"><span class="mm-ico">⌕</span><span>پیگیری سفارش</span><span class="mm-chev">‹</span></a>
+        <a class="mm-item" href="#faq"><span class="mm-ico">?</span><span>سوالات متداول</span><span class="mm-chev">‹</span></a>
+      </nav>
+      <p class="mm-foot">برای حفظ امنیت، عبارت بازیابی و کلید خصوصی را هیچ‌وقت ارسال نکنید.</p>
+    </div>
+  </div>
+
+  <main id="main">
+    <section id="hero" class="hero">
+      <div class="hero-content">
+        <p class="price-chip hero-anim"><span class="sys-dot" aria-hidden="true"></span> بازار خدمات تلگرام و دارایی دیجیتال</p>
+        <h1 class="hero-title">
+          <span class="ht-line"><span class="ht-inner">دنیای دیجیتال،</span></span>
+          <span class="ht-line"><span class="ht-inner grad">ساده و شفاف</span></span>
+          <span class="ht-line"><span class="ht-inner">با COINVEXI</span></span>
+        </h1>
+        <p class="hero-sub hero-anim">خدمات مجازی تلگرام و ثبت درخواست خرید رمزارز؛ محصول، مبلغ و شبکه پیش از هر پرداخت با شما هماهنگ می‌شود. بدون قیمت‌سازی و بدون پرداخت ناخواسته.</p>
+        <div class="hero-ctas hero-anim">
+          <a href="#catalog" class="btn btn-primary"><span class="btn-label">مشاهده محصولات</span><span class="btn-arrow" aria-hidden="true">↙</span></a>
+          <a href="#how-it-works" class="btn btn-ghost"><span class="btn-label">مراحل سفارش</span></a>
+        </div>
+        <ul class="trust-row hero-anim" aria-label="ویژگی‌های سفارش">
+          <li>🔎 جزئیات روشن پیش از ثبت</li>
+          <li>🛡️ تأیید مبلغ و شبکه قبل از پرداخت</li>
+          <li>💬 پیگیری سفارش با کد امن</li>
+        </ul>
+      </div>
+      <div class="hero-foot hero-anim">
+        <div class="scroll-cue" aria-hidden="true"><span></span></div>
+        <ul class="hero-mini-stats">
+          <li><strong>۲</strong><span>دسته محصول</span></li>
+          <li><strong>تأیید</strong><span>پیش از پرداخت</span></li>
+          <li><strong>کد</strong><span>پیگیری امن</span></li>
+        </ul>
+      </div>
+    </section>
+
+    <div class="marquee" aria-hidden="true">
+      <div class="marquee-track">
+        <span>COINVEXI ✦ خدمات تلگرام ✦ خرید رمزارز ✦ قیمت شفاف ✦ سفارش قابل پیگیری ✦ تأیید قبل از پرداخت ✦&nbsp;</span>
+        <span>COINVEXI ✦ خدمات تلگرام ✦ خرید رمزارز ✦ قیمت شفاف ✦ سفارش قابل پیگیری ✦ تأیید قبل از پرداخت ✦&nbsp;</span>
+      </div>
+    </div>
+
+    <section id="catalog" class="section">
+      <div class="container">
+        <p class="section-label"><span>۰۱</span> — فروشگاه</p>
+        <h2 class="section-title">انتخاب کن،<br /><em>با خیال روشن سفارش بده</em></h2>
+        <p class="section-sub">فهرست اولیه شامل خدمات تلگرام و چند رمزارز رایج است. قیمت‌های لحظه‌ای یا روش پرداخت تا زمانی که مدیریت تنظیمشان نکرده باشد نمایش داده نمی‌شوند؛ ابتدا درخواست می‌فرستی و مبلغ نهایی را تأیید می‌کنی.</p>
+        <div class="catalog-toolbar" role="group" aria-label="فیلتر محصولات">
+          <button class="filter-btn is-active" type="button" data-filter="all" aria-pressed="true">همه محصولات</button>
+          <button class="filter-btn" type="button" data-filter="telegram" aria-pressed="false">خدمات تلگرام</button>
+          <button class="filter-btn" type="button" data-filter="crypto" aria-pressed="false">ارز دیجیتال</button>
+        </div>
+        <div id="products-grid" class="coinvexi-grid" aria-live="polite">
+          <p class="news-empty">در حال دریافت فهرست محصولات…</p>
+        </div>
+        <p id="payment-instructions" class="payment-notice" hidden></p>
+        <p id="catalog-status" class="form-status" role="status" aria-live="polite"></p>
+        <p class="catalog-note">یادآوری: COINVEXI در این نسخه درخواست سفارش می‌گیرد؛ نرخ و شبکه رمزارز و جزئیات پرداخت باید توسط مدیریت تأیید شوند. هرگز عبارت بازیابی یا کلید خصوصی کیف پول را وارد نکنید.</p>
+      </div>
+      <div class="orb orb-a" aria-hidden="true"></div>
+    </section>
+
+    <section id="how-it-works" class="section numbers">
+      <div class="container">
+        <p class="section-label"><span>۰۲</span> — روند سفارش</p>
+        <h2 class="section-title">شفاف از درخواست<br /><em>تا تحویل</em></h2>
+        <p class="section-sub">برای رمزارزها نرخ بازار و شبکه انتقال تغییرپذیر است؛ در این نسخه هیچ مبلغی از روی نرخ فرضی محاسبه یا دریافت نمی‌شود.</p>
+        <div class="process-list">
+          <article class="process-step"><span class="step-num">۰۱</span><div><h3>محصول و مقدار را انتخاب کن</h3><p>نوع سرویس تلگرام یا رمزارز، مقدار و اطلاعات عمومی لازم برای تحویل را بنویس.</p></div><span class="step-time">کمتر از یک دقیقه</span></article>
+          <article class="process-step"><span class="step-num">۰۲</span><div><h3>درخواستت بررسی می‌شود</h3><p>تیم پشتیبانی موجودی، شبکه و مبلغ نهایی را از راه ارتباطی ثبت‌شده تأیید می‌کند. قبل از این تأیید، وجهی واریز نکن.</p></div><span class="step-time">با هماهنگی</span></article>
+          <article class="process-step"><span class="step-num">۰۳</span><div><h3>وضعیت را با کد امن پیگیری کن</h3><p>کد سفارش و رمز پیگیری را نزد خودت نگه دار؛ این دو مورد برای مشاهده وضعیت سفارش لازم هستند.</p></div><span class="step-time">همیشه در دسترس</span></article>
+        </div>
+      </div>
+      <div class="orb orb-b" aria-hidden="true"></div>
+    </section>
+
+    <section id="track" class="section">
+      <div class="container">
+        <p class="section-label"><span>۰۳</span> — پیگیری</p>
+        <h2 class="section-title">سفارشت<br /><em>کجاست؟</em></h2>
+        <p class="section-sub">کد سفارش و رمز پیگیری‌ای را وارد کن که پس از ثبت درخواست نمایش داده شد.</p>
+        <div class="glass-card track-card">
+          <form id="track-form" novalidate>
+            <div class="form-grid">
+              <div class="field"><label for="track-code">کد سفارش</label><input id="track-code" name="code" autocomplete="off" placeholder="مثلاً CX-AB12CD34" required /></div>
+              <div class="field"><label for="track-secret">رمز پیگیری</label><input id="track-secret" name="secret" type="password" autocomplete="off" placeholder="رمز نمایش‌داده‌شده پس از سفارش" required /></div>
+            </div>
+            <button type="submit" class="btn btn-primary" id="track-submit"><span class="btn-label">استعلام وضعیت</span></button>
+            <p id="track-status" class="form-status" role="status" aria-live="polite"></p>
+          </form>
+          <div id="track-result" hidden></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq" class="section">
+      <div class="container">
+        <p class="section-label"><span>۰۴</span> — پاسخ کوتاه</p>
+        <h2 class="section-title">چند نکته<br /><em>پیش از سفارش</em></h2>
+        <div class="faq-list">
+          <article class="faq-item"><button class="faq-q" type="button" aria-expanded="false">چرا قیمت رمزارز استعلامی است؟<span class="faq-icon">+</span></button><div class="faq-a"><p>نرخ، موجودی و کارمزد به لحظه و شبکه بستگی دارد. تا وقتی نرخ و شبکه توسط مدیریت تأیید نشده، مبلغ نهایی نمایش داده نمی‌شود و پرداختی انجام نده.</p></div></article>
+          <article class="faq-item"><button class="faq-q" type="button" aria-expanded="false">برای دریافت رمزارز چه اطلاعاتی لازم است؟<span class="faq-icon">+</span></button><div class="faq-a"><p>فقط شبکه و نشانی عمومی کیف پول دریافت‌کننده را وارد کن و آن را دوباره بررسی کن. هیچ‌وقت رمز کیف پول، کلید خصوصی یا عبارت بازیابی را برای هیچ‌کس نفرست.</p></div></article>
+          <article class="faq-item"><button class="faq-q" type="button" aria-expanded="false">سفارش تلگرام چطور تحویل می‌شود؟<span class="faq-icon">+</span></button><div class="faq-a"><p>نوع خدمت و نام کاربری/مشخصات عمومی لازم را وارد کن. جزئیات نهایی تحویل و مبلغ از طریق راه ارتباطی‌ای که ثبت کرده‌ای هماهنگ می‌شود.</p></div></article>
+          <article class="faq-item"><button class="faq-q" type="button" aria-expanded="false">برای پیگیری چه چیزهایی لازم است؟<span class="faq-icon">+</span></button><div class="faq-a"><p>کد سفارش و رمز پیگیری هر دو لازم‌اند. رمز پیگیری فقط هنگام ثبت سفارش یک بار نمایش داده می‌شود؛ آن را در جای امن نگه دار.</p></div></article>
+        </div>
+      </div>
+    </section>
+
+    <section id="support" class="section">
+      <div class="container">
+        <div class="glass-card support-box">
+          <p class="section-label"><span>✦</span> — پشتیبانی COINVEXI</p>
+          <h2 class="section-title">نیاز به راهنمایی؟<br /><em>با ما در ارتباط باش</em></h2>
+          <p class="support-text">راه ارتباطی پشتیبانی پس از تنظیم توسط مدیریت در همین بخش نمایش داده می‌شود.</p>
+          <div class="support-actions">
+            <a id="support-link" class="btn btn-telegram" href="#" target="_blank" rel="noopener noreferrer" hidden><span class="btn-label">گفت‌وگو در تلگرام</span><span aria-hidden="true">↗</span></a>
+            <span id="support-placeholder" class="support-id">اطلاعات پشتیبانی در حال تنظیم است</span>
+          </div>
+          <p class="support-note">COINVEXI هرگز رمز عبور، کلید خصوصی یا عبارت بازیابی کیف پول را درخواست نمی‌کند.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-grid">
+      <div><p class="logo">COINVEXI<span>®</span></p><p class="footer-tag">خدمات مجازی تلگرام و سفارش رمزارز با تأیید مبلغ و شبکه پیش از پرداخت.</p></div>
+      <nav aria-label="پیوندهای فوتر">
+        <a href="#catalog">محصولات</a><a href="#how-it-works">مراحل سفارش</a><a href="#track">پیگیری سفارش</a><a href="#faq">سوالات متداول</a><a href="/admin" rel="nofollow">پنل مدیریت</a>
+      </nav>
+      <div class="footer-meta"><p>© <span id="year"></span> COINVEXI — همه حقوق محفوظ است.</p><a href="#hero" class="back-top">بازگشت به بالا ↑</a><small id="site-domain"></small></div>
+    </div>
+  </footer>
+
+  <div id="order-modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="order-title">
+    <div class="modal-backdrop" data-order-close></div>
+    <div class="modal-card order-modal-card">
+      <button type="button" class="modal-x" data-order-close aria-label="بستن">✕</button>
+      <p class="modal-logo">COINVEXI<span>®</span></p>
+      <h2 id="order-title" class="order-modal-title">ثبت درخواست</h2>
+      <p id="order-product-label" class="order-product-label"></p>
+      <form id="order-form" novalidate>
+        <input type="hidden" id="order-product-id" />
+        <div class="field" id="quantity-field"><label for="order-quantity">مقدار</label><input id="order-quantity" type="number" inputmode="decimal" min="1" step="1" required /><small id="quantity-help"></small></div>
+        <div class="field"><label for="order-contact">راه ارتباطی برای پاسخ <b>*</b></label><input id="order-contact" type="text" maxlength="120" autocomplete="off" placeholder="مثلاً @username یا ایمیل" required /><small>فقط راه ارتباطی عمومی؛ از ارسال رمز یا اطلاعات محرمانه خودداری کن.</small></div>
+        <div class="field"><label id="destination-label" for="order-destination">اطلاعات تحویل</label><textarea id="order-destination" rows="3" maxlength="500" placeholder="جزئیات لازم برای این سفارش" required></textarea><small id="destination-help"></small></div>
+        <p id="crypto-warning" class="security-callout" hidden>فقط شبکه و نشانی عمومی کیف پول را بنویس. عبارت بازیابی، کلید خصوصی یا رمز کیف پول را ارسال نکن.</p>
+        <p id="order-price-preview" class="order-price-preview" hidden></p>
+        <button type="submit" class="btn btn-primary btn-big" id="order-submit"><span class="btn-label">ثبت درخواست سفارش</span></button>
+        <p id="order-status" class="form-status" role="status" aria-live="polite"></p>
+      </form>
+      <div id="order-success" class="order-success" hidden>
+        <div class="success-mark" aria-hidden="true">✓</div>
+        <h3>درخواست ثبت شد</h3>
+        <p id="order-success-copy" class="success-note"></p>
+        <div class="track-code-row"><span id="order-success-code" class="track-code" dir="ltr"></span><button type="button" class="btn btn-ghost btn-small" id="copy-order-code">کپی کد</button></div>
+        <div class="track-code-row"><span id="order-success-secret" class="track-secret" dir="ltr"></span><button type="button" class="btn btn-ghost btn-small" id="copy-order-secret">کپی رمز</button></div>
+        <p class="security-callout">این کد و رمز را نزد خودت نگه دار. برای امنیت، رمز پیگیری دوباره نمایش داده نمی‌شود.</p>
+        <div class="order-success-actions"><button type="button" class="btn btn-ghost" id="order-track-now">پیگیری همین سفارش</button><button type="button" class="btn btn-primary" data-order-close>بستن</button></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

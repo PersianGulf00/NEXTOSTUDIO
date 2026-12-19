@@ -1,0 +1,29 @@
+# COINVEXI private API/admin service; public traffic reaches it only through Nginx.
+[Unit]
+Description=COINVEXI order desk API and admin panel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__SERVICE_USER__
+Group=__SERVICE_GROUP__
+WorkingDirectory=__APPDIR__/server
+EnvironmentFile=__APPDIR__/server/coinvexi.env
+Environment=DATA_DIR=__APPDIR__/server/coinvexi-data
+ExecStart=__NODE__ server.mjs
+Restart=on-failure
+RestartSec=3
+UMask=0077
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=__APPDIR__/server/coinvexi-data
+
+[Install]
+WantedBy=multi-user.target
