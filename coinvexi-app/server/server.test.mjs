@@ -43,10 +43,10 @@ function cookieFrom(response) {
   return cookie;
 }
 
-async function startIsolatedApi(dataDir, setupToken) {
+async function startIsolatedApi(dataDir, setupToken, extraEnv = {}) {
   const port = await freePort();
   const child = spawn(process.execPath, [SERVER_FILE], {
-    env: { ...process.env, API_PORT:String(port), API_HOST:'127.0.0.1', DATA_DIR:dataDir, ADMIN_SETUP_TOKEN:setupToken, NODE_ENV:'test' },
+    env: { ...process.env, ...extraEnv, API_PORT:String(port), API_HOST:'127.0.0.1', DATA_DIR:dataDir, ADMIN_SETUP_TOKEN:setupToken, NODE_ENV:'test' },
     stdio:['ignore','pipe','pipe'],
   });
   let logs = '';
@@ -722,6 +722,96 @@ test('COINVEXI API setup, catalog, live Tabdeal pricing, quote safety and admin 
     await rm(dataDir, { recursive: true, force: true });
     await new Promise((resolve) => tabdealMock.close(() => resolve()));
     await new Promise((resolve) => fragmentMock.close(() => resolve()));
+  }
+});
+
+test('fixed TON catalog item can connect to live Tabdeal pricing without opening the catalog', { timeout: 15_000 }, async () => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'coinvexi-ton-tabdeal-'));
+  const setupToken = randomBytes(32).toString('hex');
+  const tradeTime = Date.now() - 500;
+  const upstreamCalls = [];
+  const marketList = [
+    { symbol: 'TONIRT', tabdealSymbol: 'TON_IRT', status: 'TRADING', baseAsset: 'TON', quoteAsset: 'IRT', isSpotTradingAllowed: true },
+  ];
+  const tabdealMock = createHttpServer((req, res) => {
+    const url = new URL(req.url || '/', 'http://tabdeal.test');
+    upstreamCalls.push(url.pathname);
+    res.setHeader('content-type', 'application/json');
+    if (req.method === 'GET' && url.pathname === '/r/api/v1/exchangeInfo') return res.end(JSON.stringify(marketList));
+    if (req.method === 'GET' && url.pathname === '/r/api/v1/trades' && url.searchParams.get('symbol') === 'TONIRT') {
+      return res.end(JSON.stringify([{ id: 1, price: '3500000', qty: '1', time: tradeTime, isBuyerMaker: false }]));
+    }
+    res.writeHead(404);
+    return res.end(JSON.stringify({ error: 'not found' }));
+  });
+  tabdealMock.listen(0, '127.0.0.1');
+  await once(tabdealMock, 'listening');
+  const tabdealPort = tabdealMock.address().port;
+  let api;
+  try {
+    api = await startIsolatedApi(dataDir, setupToken, {
+      COINVEXI_TEST_CUSTOM_CATALOG: '0',
+      TABDEAL_API_BASE_URL: `http://127.0.0.1:${tabdealPort}`,
+    });
+    const setup = await call(api.base, '/api/admin/setup', {
+      method: 'POST', body: { setupToken, password: 'TonMarketAdminSecure123!' },
+    });
+    assert.equal(setup.status, 201, JSON.stringify(setup.data));
+    const adminCookie = cookieFrom(setup);
+
+    const markets = await call(api.base, '/api/admin/tabdeal/markets?baseAsset=TON', { cookie: adminCookie });
+    assert.equal(markets.status, 200, JSON.stringify(markets.data));
+    assert.deepEqual(markets.data.markets.map((market) => market.symbol), ['TONIRT']);
+
+    const enabled = await call(api.base, '/api/admin/settings', {
+      method: 'POST', cookie: adminCookie, body: { tabdealEnabled: true },
+    });
+    assert.equal(enabled.status, 200, JSON.stringify(enabled.data));
+
+    const editTon = await call(api.base, '/api/admin/products/crypto-ton/edit', {
+      method: 'POST', cookie: adminCookie,
+      body: {
+        category: 'crypto', name: 'تون‌کوین (TON)', unit: 'TON', description: 'قیمت زندهٔ TON',
+        priceMode: 'tabdeal', marketSymbol: 'TONIRT', markupPercent: 2.5,
+        networks: [{ id: 'ton-mainnet', name: 'TON Mainnet', feeToman: 25_000 }],
+        minQuantity: 1, maxQuantity: 1_000_000, quantityStep: 1, enabled: true,
+      },
+    });
+    assert.equal(editTon.status, 200, JSON.stringify(editTon.data));
+
+    const publicCatalog = await call(api.base, '/api/products');
+    const publicTon = publicCatalog.data.products.find((product) => product.id === 'crypto-ton');
+    assert.equal(publicTon.priceMode, 'tabdeal');
+    assert.deepEqual(publicTon.networks.map((network) => network.name), ['TON Mainnet']);
+    assert.equal('marketSymbol' in publicTon, false, 'private exchange configuration must not leak into the public catalog');
+
+    const testedRate = await call(api.base, '/api/admin/tabdeal/test-rate?baseAsset=TON&symbol=TONIRT', { cookie: adminCookie });
+    assert.equal(testedRate.status, 200, JSON.stringify(testedRate.data));
+    assert.equal(testedRate.data.priceToman, '3500000');
+    const quote = await call(api.base, '/api/quotes?productId=crypto-ton&quantity=1&networkId=ton-mainnet');
+    assert.equal(quote.status, 200, JSON.stringify(quote.data));
+    assert.equal(quote.data.productId, 'crypto-ton');
+    assert.equal(quote.data.totalToman, 3_612_000);
+    assert.ok(upstreamCalls.includes('/r/api/v1/exchangeInfo'));
+    assert.ok(upstreamCalls.includes('/r/api/v1/trades'));
+
+    const forbiddenMode = await call(api.base, '/api/admin/products/crypto-ton/edit', {
+      method: 'POST', cookie: adminCookie,
+      body: {
+        category: 'crypto', name: 'TON', unit: 'TON', description: '', priceMode: 'ton-sell',
+        minQuantity: 1, maxQuantity: 1_000_000, quantityStep: 1, enabled: true,
+      },
+    });
+    assert.equal(forbiddenMode.status, 400, 'the fixed TON item may switch only between quote and live Tabdeal price modes');
+    const extraProduct = await call(api.base, '/api/admin/products', {
+      method: 'POST', cookie: adminCookie,
+      body: { id: 'extra-coin', category: 'crypto', name: 'Extra', unit: 'EXTRA', priceMode: 'quote', minQuantity: 1, maxQuantity: 10, quantityStep: 1, enabled: true },
+    });
+    assert.equal(extraProduct.status, 400, 'live pricing must not allow adding another catalog item');
+  } finally {
+    if (api) await stopApiProcess(api.child);
+    await rm(dataDir, { recursive: true, force: true });
+    await new Promise((resolve) => tabdealMock.close(() => resolve()));
   }
 });
 

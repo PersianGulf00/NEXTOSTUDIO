@@ -66,7 +66,7 @@ const DECIMAL_SCALE = 10n ** BigInt(DECIMAL_SCALE_DIGITS);
 const CATALOG_PRODUCT_RULES = Object.freeze({
   'tg-premium': Object.freeze({ category: 'telegram', priceMode: 'fragment-ton', fragmentProduct: 'premium' }),
   'tg-stars': Object.freeze({ category: 'telegram', priceMode: 'fragment-ton', fragmentProduct: 'stars' }),
-  'crypto-ton': Object.freeze({ category: 'crypto', priceMode: 'quote', unit: 'TON' }),
+  'crypto-ton': Object.freeze({ category: 'crypto', priceModes: Object.freeze(['quote', 'tabdeal']), unit: 'TON' }),
 });
 const CATALOG_PRODUCT_IDS = new Set(Object.keys(CATALOG_PRODUCT_RULES));
 const ALLOW_TEST_CATALOG_PRODUCTS = process.env.NODE_ENV === 'test' && process.env.COINVEXI_TEST_CUSTOM_CATALOG === '1';
@@ -674,8 +674,11 @@ function parseProduct(body, existing = null) {
   const catalogRule = CATALOG_PRODUCT_RULES[id];
   if (!ALLOW_TEST_CATALOG_PRODUCTS) {
     if (!catalogRule) return { error: 'فهرست فروشگاه ثابت است و فقط پریمیوم، Stars و یک محصول TON را می‌پذیرد.' };
-    if (category !== catalogRule.category || priceMode !== catalogRule.priceMode)
-      return { error: 'دسته و مدل قیمت این محصول ثابت است؛ فقط نام و جزئیات مجاز را ویرایش کن.' };
+    const allowedPriceModes = catalogRule.priceModes || [catalogRule.priceMode];
+    if (category !== catalogRule.category || !allowedPriceModes.includes(priceMode))
+      return { error: id === 'crypto-ton'
+        ? 'دسته و نماد محصول TON ثابت است؛ مدل قیمت را فقط بین استعلامی و نرخ زندهٔ Tabdeal انتخاب کن.'
+        : 'دسته و مدل قیمت این محصول ثابت است؛ فقط نام و جزئیات مجاز را ویرایش کن.' };
   }
   if (priceMode === 'tabdeal' && category !== 'crypto') return { error: 'نرخ زنده Tabdeal فقط برای محصول رمزارز قابل استفاده است.' };
   if (priceMode === 'ton-sell' && category !== 'crypto') return { error: 'فروش TON فقط در دستهٔ رمزارز قابل استفاده است.' };
